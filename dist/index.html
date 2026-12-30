@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1,viewport-fit=cover">
+<title>Denta · Consulta odontológica</title>
+<link rel="preload" href="2.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="preload" href="3.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="detail.css"><link rel="stylesheet" href="moli.css"></head>
+<body>
+<main>
+<header class="patient">
+  <div class="switcher">
+    <button id="profile" aria-expanded="false" aria-controls="patientMenu"><span id="av" class="avatar"></span><span class="info"><strong id="name"></strong><small id="meta"></small></span><i data-i="down"></i></button>
+    <nav id="patientMenu" class="glass" inert>
+      <button id="patients"><i data-i="users"></i>Pacientes</button>
+      <button id="history"><i data-i="history"></i>Historial de consultas</button>
+      <button id="expand"><i data-i="expand"></i>Ampliar vista</button>
+      <button id="help"><i data-i="help"></i>Guía de uso</button>
+      <button id="moliToggle">Ocultar a Moli</button>
+      <small>Demo · Solo datos ficticios</small>
+    </nav>
+  </div>
+  <button id="background"><i data-i="folder"></i>Antecedentes</button>
+  <span id="saved"></span><button id="finish" class="dark"><i data-i="check"></i><span>Finalizar<span class="wide"> consulta</span></span></button>
+</header>
+<section class="layout">
+  <div id="viewer">
+    <div id="scene">
+      <canvas aria-label="Modelo dental 3D. Arrastra para girar o toca una pieza para editarla."></canvas>
+      <div id="labels"></div>
+    </div>
+    <div id="legend"></div>
+    <div class="tools glass">
+      <button id="plus" aria-label="Acercar" title="Acercar"><i data-i="plus"></i></button>
+      <button id="minus" aria-label="Alejar" title="Alejar"><i data-i="minus"></i></button>
+      <button id="reset" aria-label="Restablecer vista" title="Restablecer vista"><i data-i="reset"></i></button>
+    </div>
+    <button class="icon glass" id="exit" aria-label="Salir de vista ampliada"><i data-i="close"></i></button>
+    <div id="dock" class="glass">
+      <button id="voiceToggle" title="Dictado por voz" aria-label="Dictado por voz" aria-controls="voice" aria-expanded="false"><i data-i="mic"></i></button>
+      <div class="views">
+        <span class="slide"></span>
+        <button class="on" data-view="0">Completa</button>
+        <button data-view="1">Superior</button>
+        <button data-view="2">Inferior</button>
+      </div>
+      <button id="quick" aria-label="Antecedentes" title="Antecedentes"><i data-i="folder"></i><span>Antecedentes</span></button>
+    </div>
+  </div>
+  <aside>
+    <section class="record card">
+      <div class="line"><h2>Registro de consulta</h2><button class="add" id="add" title="Añadir registro" aria-label="Añadir registro"><i data-i="plus"></i></button></div>
+      <div class="tabs"><button data-tab="0" class="active">Piezas <span id="count"></span></button><button data-tab="1">Notas clínicas</button><span id="underline"></span></div>
+      <div id="entries"></div>
+    </section>
+    <section class="voice card" id="voice" inert>
+      <div class="line"><h2>Dictado por voz</h2><button id="guide" aria-label="Guía de voz" title="Guía de voz" class="icon"><i data-i="help"></i></button><button id="dismiss" class="icon" aria-label="Cerrar dictado"><i data-i="close"></i></button></div>
+      <button id="mic"><span id="wave"></span><span id="orb"><i data-i="mic"></i></span><b id="micText">Iniciar dictado</b></button>
+      <div role="status" id="heard">«Pieza 24, caries oclusal»</div>
+      <div class="voiceBtns"><button id="simulate"><i data-i="play"></i>Probar ejemplo</button><button id="type"><i data-i="keyboard"></i>Escribir</button></div>
+    </section>
+  </aside>
+</section>
+</main>
+<section id="inspect" aria-label="Detalle de pieza dental" inert>
+  <div class="identity"><strong id="number"></strong><div class="info"><b id="designation"></b><small id="location"></small></div></div>
+  <div id="workarea"></div>
+  <div class="detailbar">
+    <div id="gesture"><i data-i="rotate"></i><span>Arrastra para girar</span></div>
+    <div class="glass">
+      <button id="isolate" aria-pressed="false"><i data-i="tooth"></i><span>Aislar pieza</span></button>
+      <button id="align"><i data-i="reset"></i>Restablecer</button>
+    </div>
+  </div>
+</section>
+<section id="moli" aria-label="Asistente de Denta" hidden>
+  <button id="moliButton" aria-label="Moli, asistente de Denta" aria-controls="moliTray" aria-expanded="false">
+    <span class="moli-signal"></span>
+    <img src="moli.png" alt="" draggable="false" width="108" height="108">
+  </button>
+  <p id="moliHint" role="status"></p>
+  <section id="moliTray" aria-labelledby="moliTitle" inert>
+    <div class="moli-head"><strong>Moli</strong><span>Asistente de Denta</span><button class="icon" id="moliClose" aria-label="Cerrar ayuda de Moli"><i data-i="close"></i></button></div>
+    <h2 id="moliTitle"></h2><p id="moliText"></p>
+    <div id="moliActions"></div>
+  </section>
+</section>
+<dialog id="dialog"></dialog><div id="toast" role="status"></div>
+<script type="module" src="app.mjs"></script>
+</body></html>
