@@ -11,7 +11,7 @@ export function wav(samples){
  return btoa(data)
 }
 export function detector(emit){
- let blocks=[],length=0,talk=0,silence=0,floor=.004,overflow=false;
+ let lead=0,blocks=[],length=0,talk=0,silence=0,floor=.004,overflow=false;
  return (chunk,level)=>{
   const n=chunk.length,voiced=level>Math.max(.012,floor*3.2);
   if(overflow){
@@ -20,20 +20,23 @@ export function detector(emit){
    return
   }
   blocks.push(chunk);length+=n;
-  if(voiced){talk+=n;silence=0}
+  if(voiced){if(!talk)lead=length-n;talk+=n;silence=0}
   else{
    silence+=n;
    if(!talk)floor=floor*.96+level*.04
   }
   if(!talk&&length>5500)length-=blocks.shift().length;
-  if(talk&&(silence>=7680||length>191000)){
+  if(talk&&(silence>=6144||length>191000)){
    const taken=blocks,total=length,valid=talk>=2048;
    blocks=[];length=0;talk=0;silence=0;
    if(total>191000){overflow=true;emit(null);return}
    if(valid){
     const pcm=new Float32Array(total);let at=0;
     for(const b of taken){pcm.set(b,at);at+=b.length}
-    emit(pcm)
+    // Keep at least 160 ms before speech. Only trim near-silent leading blocks.
+    let start=0;
+    while(start+3072<=lead&&pcm.subarray(start,start+512).every(v=>Math.abs(v)<.003))start+=512;
+    emit(pcm.subarray(start))
    }
   }
  }

@@ -1,4 +1,4 @@
-import {parse,nums,norm} from './parse.mjs';
+import {parse,nums,norm,faces} from './parse.mjs';
 
 // Match complete utterances. A number or an incidental word is not a clinical entry.
 const clean=s=>norm(s).replace(/[.,;:!?¿¡–-]+/g,' ').replace(/\s+/g,' ').trim();
@@ -9,10 +9,30 @@ function focus(text){
  const result=parse(number+' caries');
  return nums.includes(result.id)&&!result.face&&result.kind==='Caries'?result.id:null
 }
+// Surface selection is an editor action, never a diagnosis or a deletion.
+function surfaceCommand(text,current){
+ const s=text.replace(/^(?:ahora |y ahora |quiero |puedes |me puedes |quiero que |por favor )/,'')
+  .replace(/\b(?:seleccion a|seleccion|selecciona|seleccionar|selecciones)\b/g,'selecciona')
+  .replace(/\b(?:mes ial|me sial|mecial)\b/g,'mesial')
+  .replace(/\b(?:la |las )?(?:caras?|superficies?) /g,'');
+ const verb='(?:selecciona|marca|marcar|agrega|anade|desmarca|deselecciona|quita)';
+ const pattern='(?:'+faces.map(norm).join('|')+')';
+ const list='(?:la )?'+pattern+'(?: (?:y )?(?:la )?'+pattern+')*';
+ const match=s.match(new RegExp('^(?:('+verb+') )?('+list+')(?: (?:de|del|en|para) (.+))?$'));
+ const reverse=!match&&s.match(new RegExp('^(?:en )?(.+?) (?:('+verb+') )?('+list+')$'));
+ if(!match&&!reverse)return null;
+ const [action,parts,target]=match?match.slice(1):[reverse[2],reverse[3],reverse[1]];
+ const id=target?focus(target):current;
+ if(target&&!id)return null;
+ const surfaces=faces.filter(f=>parts.split(' ').includes(norm(f)));
+ return {type:'surface',id:id||null,surfaces,checked:!['quita','desmarca','deselecciona'].includes(action)}
+}
 export function interpret(raw,selected=null,last=null){
  const phrase=raw.trim().replace(/^(?:oye\s+)?(?:nira|moli|molly|moly|odonira)\b[\s,.:!?]*/i,'')
   .replace(/^(?:por favor|porfa)[, ]+/i,'').replace(/[, ]+(?:por favor|porfa)[.!?]*$/i,'').trim();
  const s=clean(phrase);
+ const surface=surfaceCommand(s,selected);
+ if(surface)return surface;
  if(/^(?:(?:para|deten|detener|pausa|pausar|termina|apaga|apagar|desactiva|desactivar|silencia|cierra)(?: el)? (?:dictado|microfono|micro|control por voz)|deja de escuchar|terminar dictado|para de escuchar|silencio)$/.test(s))return {type:'stop'};
  if(/^(ayuda|abrir ayuda|comandos|que puedo decir|que puedes hacer)$/.test(s))return {type:'help'};
  if(/^(cerrar|cierra|oculta|ocultar) (la )?ayuda$/.test(s))return {type:'closeHelp'};
