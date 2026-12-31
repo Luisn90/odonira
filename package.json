@@ -1,8 +1,14 @@
 {
-  "name": "odonira", "private": true,
+  "name": "odonira",
+  "private": true,
   "dependencies": {
     "@aws-sdk/client-bedrock-runtime": "3.1200.0",
     "@aws-sdk/client-sts": "3.1200.0",
-    "@vercel/oidc": "6.0.10"
+    "@elevenlabs/client": "1.45.0",
+    "@vercel/oidc": "6.0.10",
+    "esbuild": "0.28.2"
+  },
+  "scripts": {
+    "build": "esbuild node_modules/@elevenlabs/client/dist/index.js --bundle --platform=browser --format=esm --minify --outfile=dist/eleven-sdk.js"
   }
 }

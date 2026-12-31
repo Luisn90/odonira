@@ -1,3 +1,4 @@
+import {testAgent,elevenSession,safeCommand} from './eleven.mjs';
 import {handsFree} from './handsfree.mjs';
 import {voiceGate} from './voice-gate.mjs';
 import {monitorInput} from './input-meter.mjs';
@@ -266,20 +267,50 @@ const wakeSpeech=speechSession({
  Speech:window.SpeechRecognition||window.webkitSpeechRecognition,visible,
  standby:()=>true,execute:route,
  state(mode,message){
-  if(mode==='error'&&gate.quiet)whisper.stop(message)
+  if(mode==='error'&&gate.quiet){if(agentId)setVoice('error',message);else whisper.stop(message)}
+ }
+});
+const agentId=await testAgent(location.hash).catch(()=>null);
+const eleven=elevenSession({
+ agentId,state:setVoice,
+ display(text){if(!pending&&visible()&&!gate.quiet)report(text.slice(0,140))},
+ transcript(text){
+  if(!visible()||gate.quiet)return;
+  const raw=text.replace(/[¿?¡!.,]/g,'').trim();
+  const cmd=interpret(raw,inspecting()?selection:null);
+  if(cmd.type==='stop'||/^(silencio nira|nira silencio|pausa nira|nira pausa)$/i.test(raw))return route(raw);
+  if(pending&&/^(confirmar|confirmo|cancelar|cancela|no)$/i.test(raw)){
+   executeCommand(raw,cmd);return
+  }
+  if(!pending)report('Oí «'+text.slice(0,110)+'»')
+ },
+ async control(raw){
+  if(!visible()||gate.quiet||dirty||query)return 'Acción bloqueada. Revisa la ficha.';
+  if(pending)return 'Hay una propuesta pendiente. Espera a que el profesional diga confirmar o cancelar.';
+  const cmd=safeCommand(raw,inspecting()?selection:null);
+  if(!cmd)return 'Orden no ejecutada. Pide aclaración.';
+  if(cmd.type==='add')await route(raw,null,false,cmd);
+  else executeCommand(raw,cmd);
+  return pending?.prompt||heard.textContent
  }
 });
 const speech={
- get running(){return browserSpeech.running||whisper.running},
- start(){return ['aws','whisper'].includes(ai.mode)?whisper.start():browserSpeech.start()},
- stop(){wakeSpeech.stop();if(whisper.running)whisper.stop();else browserSpeech.stop()}
+ get running(){return browserSpeech.running||whisper.running||eleven.running||wakeSpeech.running},
+ start(){
+  if(agentId){
+   if(gate.quiet){setVoice('active');return wakeSpeech.start()}
+   return eleven.start()
+  }
+  return ['aws','whisper'].includes(ai.mode)?whisper.start():browserSpeech.start()
+ },
+ stop(){wakeSpeech.stop();if(agentId)eleven.stop();else if(whisper.running)whisper.stop();else browserSpeech.stop()}
 };
 function cancelNira(){
  query?.abort();query=null;
  if(spoken){++speechId;clearTimeout(speechTimer);spoken=false;window.speechSynthesis?.cancel();browserSpeech.resumeAfterSpeech()}
 }
 function say(text){
- if(!ai.speak||!speech.running||spoken||!text)return;
+ if(agentId||!ai.speak||!speech.running||spoken||!text)return;
  if(playbackBlocked&&navigator.userActivation?.hasBeenActive===false)return;
  if(!window.speechSynthesis||!window.SpeechSynthesisUtterance)return toast('Este navegador no tiene salida de voz.');
  const voices=window.speechSynthesis.getVoices().filter(v=>v.lang.toLowerCase().startsWith('es'));
@@ -332,7 +363,7 @@ function respond(cmd){
  if(cmd.type==='help')return say('Puedes pedirme una pieza, girarla o dictar un hallazgo.');
  if(message.length<150)say(message.replaceAll(' · ', ', '))
 }
-async function route(raw,receivedSteps,buffered=false){
+async function route(raw,receivedSteps,buffered=false,verified=null){
  if(!visible())return;
  const current=inspecting()?selection:null;
  if(spoken)return;
@@ -343,23 +374,28 @@ async function route(raw,receivedSteps,buffered=false){
   if(action==='pause'){
    cancelNira();clearPending();conversation.reset();clearTimeout(feedbackTimer);
    bar.dataset.reply='';meterLevel(null);
+   if(agentId){
+    eleven.stop();
+    if(!canDictate)return setVoice('error','Dictado apagado. Este navegador no permite reactivarlo por voz.');
+    gate.read('silencio nira');setVoice('active');wakeSpeech.start();return
+   }
    if(whisper.running&&!canDictate)return whisper.stop('Dictado apagado. Este navegador no permite reactivarlo por voz.');
    setVoice('active');
    if(whisper.running)wakeSpeech.start();
    return
   }
   if(action==='resume'){
-   wakeSpeech.stop();setVoice('active');
+   wakeSpeech.stop();if(agentId)return eleven.start();setVoice('active');
    return answer('Te escucho.')
   }
  }
  if(buffered&&pending)return report(pending.prompt);
- const dialogTurn=ai.enabled&&!query?conversation.read(raw,current,previousEntry,draft(),pending?.entries):null;
+ const dialogTurn=!verified&&ai.enabled&&!query?conversation.read(raw,current,previousEntry,draft(),pending?.entries):null;
  if(dialogTurn?.message){
   if(!dialogTurn.keepProposal)clearPending();
   return answer(dialogTurn.message)
  }
- const command=dialogTurn||interpret(raw,current,previousEntry);
+ const command=verified||dialogTurn||interpret(raw,current,previousEntry);
  if(buffered&&command.type==='confirm')return report('Confirma después de revisar la propuesta.');
  if(command.type==='stop'||command.type==='cancel'){
   cancelNira();conversation.reset();executeCommand(raw,command);return respond(command)
@@ -437,7 +473,7 @@ function setVoice(mode,message){
  bar.dataset.mode=mode;bar.classList.remove('has-sound');
  bar.classList.remove('hearing');
  $('#commandForm').hidden=!writing;
- $('#micText').textContent=({active:'Nira · Dictado activo',starting:'Activando micrófono…',waiting:'Reconectando',error:'Micrófono inactivo'})[mode]||'';
+ $('#micText').textContent=({active:agentId?'Nira · ElevenLabs':'Nira · Dictado activo',starting:'Activando micrófono…',waiting:'Reconectando',error:'Micrófono inactivo'})[mode]||'';
  if(gate.quiet){
   $('#micText').textContent='Nira · En pausa';
   heard.textContent='Micrófono activo · Di «Escucha, Nira»';
@@ -634,7 +670,8 @@ const hands=handsFree({
  running:()=>speech.running,quiet:()=>gate.quiet,stop:()=>speech.stop(),
  start(paused){
   if(paused)gate.read('silencio nira');
-  if(!canDictate)return setVoice('error','El dictado no está disponible. Abre en Chrome o escribe una orden.');
+  if(agentId===null)return setVoice('error','Enlace de prueba incorrecto.');
+  if(!agentId&&!canDictate)return setVoice('error','El dictado no está disponible. Abre en Chrome o escribe una orden.');
   document.body.classList.add('nira-on');
   speech.start()
  }
