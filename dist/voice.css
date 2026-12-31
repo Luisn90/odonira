@@ -1,0 +1,58 @@
+/* Speech stays independent of the 3D drawer and the clinical record. */
+#voice{position:fixed;z-index:21;top:calc((var(--head) - 54px)/2 + 3px);left:50%;translate:-50% 0;display:flex;align-items:center;gap:8px;padding:6px 10px 6px 17px;width:min(430px,calc(100vw - 840px));min-height:54px;min-width:305px;border-radius:29px;border-color:#e4eaf7;background:#fffffff5;box-shadow:0 6px 26px #28559d0d,0 2px 4px #11275906;transition:opacity .2s,transform .38s var(--ease),visibility .2s}
+#voice[inert]{pointer-events:none;opacity:0;visibility:hidden;transform:scale(.94) translateY(-5px)}
+.feedback{display:grid;gap:1px;min-width:0;flex:1;line-height:1.24}
+#micText{font-size:.78rem;font-weight:600;color:var(--blue)}
+#heard{font-size:.86rem;line-height:1.24;color:#273a57;overflow-wrap:anywhere;max-height:3.72em;overflow:auto;scrollbar-width:thin}
+#voice .icon{border-radius:50%;flex:none;width:33px;height:33px}
+#stopVoice,#commandForm button{background:#ecf2ff;color:#345dee}
+#stopVoice svg{width:17px;fill:currentColor}
+#voice[data-mode=error] #stopVoice svg,#voice[data-mode=keyboard] #stopVoice svg{fill:none}
+#voice[data-mode=error] #micText{color:#aa5014}
+#equalizer{display:flex;align-items:center;height:30px;gap:2px;margin-right:5px;--bar:#477aff}
+#equalizer b{width:3px;height:6px;background:var(--bar);border-radius:5px}
+#equalizer b:nth-child(2n){height:13px;animation-delay:-.44s!important}
+#equalizer b:nth-child(3n){height:20px;animation-delay:-.19s!important}
+#equalizer b:nth-child(4){height:25px;--bar:#7053fa}
+#voice[data-mode=active] b{animation:soundbars .73s ease-in-out alternate infinite}
+#voice.hearing b{animation-duration:.28s}
+#voice[data-mode=error] b{background:#eaa55e}
+@keyframes soundbars{from{transform:scaleY(.44)}to{transform:scaleY(1.08)}}
+#commandForm{display:flex;gap:4px;flex:1;min-width:0;align-items:center}
+#commandForm input{min-width:0;padding:7px 10px;border-radius:20px;font-size:.92rem}
+#voice[data-mode=keyboard]{border-radius:22px;flex-wrap:wrap;gap:3px 6px;padding:7px 10px 7px 14px}
+#voice[data-mode=keyboard] #commandForm{order:3;flex-basis:100%}
+#voice[data-mode=keyboard] :is(#equalizer,#writeCmd){display:none}
+#voice[data-mode=keyboard] #micText{display:none}
+#voice[data-mode=keyboard] #heard{font-size:.8rem}
+#detailMic{padding:0;width:40px;color:#3565f5;background:#eff4ff}
+.listening :is(#detailMic,#voiceToggle){color:white;background:linear-gradient(120deg,#598ffe,#534dff);animation:aura 1.6s ease-in-out infinite alternate}
+.listening :is(#detailMic,#voiceToggle) svg{fill:currentColor;width:17px}
+@keyframes aura{to{box-shadow:0 0 0 6px #446fff1a,0 0 0 10px #4f77ff0b}}
+#voice:not([inert])~#moli #moliHint{display:none}
+@media(min-width:801px) and (max-width:1220px){
+ body:has(#voice:not([inert])) :is(#saved,#background){display:none}
+ body:has(#voice:not([inert])) #finish{margin-left:auto}
+ #voice{width:min(410px,calc(100vw - 485px));left:52%}
+ body:has(#voice:not([inert])) #profile{max-width:23vw}
+}
+@media(max-width:800px){
+ #voice{top:max(5px,env(safe-area-inset-top));width:min(490px,calc(100vw - 16px));min-width:0;min-height:49px;padding:5px 8px 5px 13px}
+ #voice:not([inert])~main{padding-top:var(--voice-h)}
+ #voice:not([inert])~#moli{margin-top:var(--voice-h)}
+ #voice:not([inert])~#inspect{top:calc(var(--voice-h) + 6px)}
+ #voice:not([inert])~main #viewer.big{top:var(--voice-h)}
+ .inspecting #voice:not([inert])~main #viewer #scene{top:var(--voice-h)}
+ #voice:not([inert])~#toast{top:calc(var(--voice-h) + 68px)}
+ #heard{font-size:.8rem}
+ #detailMic{width:33px}
+ #commandForm input{font-size:16px}
+ .detailbar button{padding-inline:9px}
+}
+@media(max-height:530px) and (orientation:landscape){
+ .inspecting #voice{width:49vw;min-width:0;left:26%;top:2px}
+ .inspecting #voice:not([inert])~#moli{margin-top:0}
+ .inspecting #voice:not([inert])~#inspect{top:var(--voice-h)}
+ .inspecting #voice:not([inert])~main #viewer #scene{top:var(--voice-h)}
+}
+@media(prefers-reduced-motion:reduce){#equalizer b,#voice,.listening :is(#detailMic,#voiceToggle){animation:none!important;transition:none!important}}

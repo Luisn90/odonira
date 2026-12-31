@@ -7,8 +7,18 @@
 <link rel="preload" href="2.ttf" as="font" type="font/ttf" crossorigin>
 <link rel="preload" href="3.ttf" as="font" type="font/ttf" crossorigin>
 <link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="detail.css"><link rel="stylesheet" href="moli.css"></head>
+<link rel="stylesheet" href="detail.css"><link rel="stylesheet" href="moli.css"><link rel="stylesheet" href="voice.css"></head>
 <body>
+<section id="voice" class="glass" aria-label="Control por voz" inert>
+  <div id="equalizer" aria-hidden="true"><b></b><b></b><b></b><b></b><b></b><b></b><b></b></div>
+  <div class="feedback"><strong id="micText"></strong><span id="heard" role="status" aria-live="polite"></span></div>
+  <button id="writeCmd" class="icon" title="Escribir una orden" aria-label="Escribir una orden"><i data-i="keyboard"></i></button>
+  <button id="stopVoice" class="icon" aria-label="Detener escucha"><i data-i="stop"></i></button>
+  <form id="commandForm" hidden>
+    <input id="commandText" aria-label="Orden" autocomplete="off" maxlength="400" placeholder="Muéstrame la pieza 24">
+    <button class="icon" aria-label="Ejecutar orden"><i data-i="check"></i></button>
+  </form>
+</section>
 <main>
 <header class="patient">
   <div class="switcher">
@@ -17,6 +27,7 @@
       <button id="patients"><i data-i="users"></i>Pacientes</button>
       <button id="history"><i data-i="history"></i>Historial de consultas</button>
       <button id="expand"><i data-i="expand"></i>Ampliar vista</button>
+      <button id="type"><i data-i="keyboard"></i>Escribir una orden</button>
       <button id="help"><i data-i="help"></i>Guía de uso</button>
       <button id="moliToggle">Ocultar a Moli</button>
       <small>Demo · Solo datos ficticios</small>
@@ -39,7 +50,7 @@
     </div>
     <button class="icon glass" id="exit" aria-label="Salir de vista ampliada"><i data-i="close"></i></button>
     <div id="dock" class="glass">
-      <button id="voiceToggle" title="Dictado por voz" aria-label="Dictado por voz" aria-controls="voice" aria-expanded="false"><i data-i="mic"></i></button>
+      <button id="voiceToggle" title="Activar voz · Solo ejemplos. El navegador puede enviar audio para transcribirlo." aria-label="Activar control por voz" aria-controls="voice" aria-pressed="false"><i data-i="mic"></i></button>
       <div class="views">
         <span class="slide"></span>
         <button class="on" data-view="0">Completa</button>
@@ -55,12 +66,6 @@
       <div class="tabs"><button data-tab="0" class="active">Piezas <span id="count"></span></button><button data-tab="1">Notas clínicas</button><span id="underline"></span></div>
       <div id="entries"></div>
     </section>
-    <section class="voice card" id="voice" inert>
-      <div class="line"><h2>Dictado por voz</h2><button id="guide" aria-label="Guía de voz" title="Guía de voz" class="icon"><i data-i="help"></i></button><button id="dismiss" class="icon" aria-label="Cerrar dictado"><i data-i="close"></i></button></div>
-      <button id="mic"><span id="wave"></span><span id="orb"><i data-i="mic"></i></span><b id="micText">Iniciar dictado</b></button>
-      <div role="status" id="heard">«Pieza 24, caries oclusal»</div>
-      <div class="voiceBtns"><button id="simulate"><i data-i="play"></i>Probar ejemplo</button><button id="type"><i data-i="keyboard"></i>Escribir</button></div>
-    </section>
   </aside>
 </section>
 </main>
@@ -70,6 +75,7 @@
   <div class="detailbar">
     <div id="gesture"><i data-i="rotate"></i><span>Arrastra para girar</span></div>
     <div class="glass">
+      <button id="detailMic" aria-label="Activar control por voz" aria-pressed="false"><i data-i="mic"></i></button>
       <button id="isolate" aria-pressed="false"><i data-i="tooth"></i><span>Aislar pieza</span></button>
       <button id="align"><i data-i="reset"></i>Restablecer</button>
     </div>

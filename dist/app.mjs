@@ -1,7 +1,9 @@
 import {createAssistant} from './moli.mjs';
-import {camera,interact,updateChart,reset,examine,returnToChart,surfacePreview} from './viewer.mjs';
+import {interpret} from './commands.mjs';
+import {speechSession} from './speech.mjs';
+import {turn,zoom,camera,interact,updateChart,reset,examine,returnToChart,surfacePreview} from './viewer.mjs';
 import {render} from './model.mjs';
-import {parse,kinds,noteNames,nums,faces,validFaces,norm} from './parse.mjs';
+import {parse,kinds,noteNames,nums,faces,validFaces} from './parse.mjs';
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const paths={
  steth:'M5 3H3v5a6 6 0 0 0 12 0V3h-2M9 14v1a6 6 0 0 0 12 0v-3M18.5 9.5a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0M6 2v2m6-2v2',
@@ -20,16 +22,6 @@ const paths={
 };
 const svg=k=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+paths[k]+'"/></svg>',icon=k=>'<i>'+svg(k)+'</i>';
 $$('[data-i]').forEach(x=>x.innerHTML=svg(x.dataset.i));
-let waves='';
-for(let i=0;i<36;i++){
- let t=i/35,d='';
- for(let x=0;x<=400;x+=2){
- let a=x/400,y=50+Math.sin(a*13+t*3.9-1.1)*(7+24*Math.sin(a*3.14)**.65)+12*Math.cos(a*21-t*3+1)*Math.sin(t*3.14);
- d+=(x?'L':'M')+x+' '+y.toFixed(1)
- }
- waves+='<path d="'+d+'" />'
-}
-$('#wave').innerHTML='<svg viewBox="0 0 400 100" preserveAspectRatio="none" fill="none" stroke="url(#audio)" stroke-width="1.05"><defs><linearGradient id="audio"><stop stop-color="#8a7bff" stop-opacity=".08"/><stop offset=".31" stop-color="#785afa" stop-opacity=".52"/><stop offset=".65" stop-color="#4179ff" stop-opacity=".62"/><stop offset="1" stop-color="#69ceff" stop-opacity=".12"/></linearGradient></defs>'+waves+'</svg>';
 const colors=['#f36d67','#418bfa','#f1a239','#8e9aaa','#8960eb','#159b98','#d25bad','#66859c'],tints=[[255,149,145],[127,189,255],[255,204,120],[156,167,184],[186,151,255],[86,206,195],[244,146,207],[153,194,214]];
 const esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const key='denta.demo.v1',persona=(name,age,hc)=>({name,age,hc,draft:[],visits:[],bg:['','','']});
@@ -38,7 +30,7 @@ db.list[0].draft=['Pieza 16 caries oclusal','Pieza 25 restauración distal','Pie
 db.list[0].bg=['Control odontológico hace seis meses.','',''];
 try{let data=JSON.parse(localStorage.getItem(key));if(data?.list?.length)db=data}catch{}
 const pat=()=>db.list[db.active],draft=()=>pat().draft,dialog=$('#dialog');
-let tab=0,selection=null,old=null,tm,rec=null,simulateTimer,canSave=true;
+let tab=0,selection=null,old=null,tm,canSave=true;
 function toast(msg){clearTimeout(tm);$('#toast').textContent=msg;$('#toast').classList.add('show');tm=setTimeout(()=>$('#toast').classList.remove('show'),3400)}
 function save(){
  try{localStorage.setItem(key,JSON.stringify(db));canSave=true}catch{canSave=false}
@@ -46,8 +38,8 @@ function save(){
  if(!canSave)toast('No hay almacenamiento disponible. Los cambios son temporales.')
 }
 function modal(title,html,submit,label='Guardar'){
- clearTimeout(simulateTimer);
- if(rec)stopVoice();
+ if(!dialog.classList.contains('editor'))stopVoice();
+ dirty=false;clearPending();
  dialog.innerHTML='<form><div class="line"><h2>'+esc(title)+'</h2><button type="button" aria-label="Cerrar" class="icon" id="close">'+icon('close')+'</button></div>'+html+(submit?'<div class="actions"><button type="button" class="secondary" id="cancel">Cancelar</button><button class="primary">'+label+'</button></div>':'')+'</form>';
  $('#close').onclick=()=>dismissModal();if($('#cancel'))$('#cancel').onclick=()=>dismissModal();
  $('dialog form').onsubmit=e=>{e.preventDefault();if(submit)submit()};
@@ -70,9 +62,8 @@ function dismissModal(){
  dialog.classList.add('leaving');dialog.inert=true;
  setTimeout(()=>{dialog.close();dialog.inert=false;dialog.classList.remove('leaving')},165)
 }
-dialog.onclose=()=>{dialog.classList.remove('editor');selection=null;highlight()};
+dialog.onclose=()=>{if(dialog.open)return;dirty=false;dialog.classList.remove('editor');selection=null;highlight()};
 function inspectTooth(id){
- voicePanel(false);
  dialog.classList.add('editor');examine(id)
 }
 function showFaces(transient=0){
@@ -129,6 +120,7 @@ function tooth(id){
  selection=id;highlight();inspectTooth(id);
  if(!indices.length&&prev==null)return edit(-1,id);
  $('#gesture span').textContent='Arrastra para girar';
+ surfacePreview(0);
  const last=draft()[indices[0]]||pat().visits.flatMap(v=>v.entries).find(e=>e.id===id);
  if(last?.face){
   let bits=0;
@@ -183,7 +175,7 @@ function patients(){
  },'Crear ficha')
 }
 function choose(index){
- voicePanel(false);clearTimeout(simulateTimer);db.active=index;tab=0;dismissModal();reset();refresh();$('#heard').textContent='«Pieza 24, caries oclusal»'
+ stopVoice();db.active=index;tab=0;dismissModal();reset();refresh()
 }
 $('#patients').onclick=patients;
 
@@ -197,7 +189,7 @@ $('#finish').onclick=()=>{
  for(let e of [...draft()].reverse())if(e.id)marks[e.id]=kinds.indexOf(e.kind);
  p.visits.unshift({entries:p.draft,bg:[...p.bg],date:new Date().toLocaleString('es-VE'),marks});p.draft=[];tab=0;refresh();
  if(!canSave){p.draft=p.visits.shift().entries;list();request();return}
- dismissModal();$('#heard').textContent='«Pieza 24, caries oclusal»';toast('Consulta guardada en el historial de '+p.name)
+ dismissModal();toast('Consulta guardada en el historial de '+p.name)
  },'Confirmar y cerrar');
  if(unresolved)$('#resolve').onclick=()=>{dismissModal();tab=1;list()}
 };
@@ -208,73 +200,171 @@ $('#history').onclick=()=>{
  let {pixels}=render(630,730,{marks});canvas.getContext('2d').putImageData(new ImageData(pixels,630,730),0,0);canvas.dataset.ready='1'}
  $$('details').forEach(x=>{x.ontoggle=()=>{if(x.open)shot(x.querySelector('canvas'))};if(x.open)shot(x.querySelector('canvas'))})
 };
-function ingest(raw){
- raw=raw.trim();if(!raw)return;
- const command=norm(raw).replace(/[.,!?¡¿:\s]+/g,' ').trim();
- if(rec&&assistant.command(command))return;
- if(command==='detener dictado'||command==='pausar dictado'){stopVoice();$('#heard').textContent='Dictado detenido';return}
- const correction=/^(corregir|corrige)[,:. ]+/i.test(raw);
- let e=parse(raw.replace(/^(corregir|corrige)[,:. ]+/i,''));
- if(correction){
-  if(e.id&&draft()[0]?.id&&draft()[0]?.dictated){
-   e.previous=draft().shift().raw;
-  }else e={raw,category:7,note:raw};
+// Voice and typed commands use the same dispatcher and the active patient's draft.
+const bar=$('#voice'),heard=$('#heard'),input=$('#commandText');
+let pending=null,expiry,feedbackTimer,previousEntry=null,dirty=false;
+const inspecting=()=>dialog.open&&dialog.classList.contains('editor')&&!dialog.classList.contains('leaving');
+const visible=()=>!document.hidden&&(!dialog.open||inspecting()||dialog.classList.contains('leaving'));
+const speech=speechSession({
+ Speech:window.SpeechRecognition||window.webkitSpeechRecognition,visible,state:setVoice,
+ interim(text){bar.classList.add('hearing');heard.textContent=text},
+ execute:executeCommand
+});
+function report(text){
+ bar.classList.remove('hearing');
+ heard.textContent=text;
+ clearTimeout(feedbackTimer);
+ if(speech.running)feedbackTimer=setTimeout(()=>{
+  if(bar.dataset.mode==='active'&&!pending&&!bar.classList.contains('hearing'))heard.textContent='Di «Ayuda» para ver ejemplos'
+ },6500);
+ if(bar.inert)toast(text)
+}
+function clearPending(){
+ clearTimeout(expiry);pending=null
+}
+function setVoice(mode,message){
+ const listening=['active','starting','waiting'].includes(mode);
+ const writing=mode==='keyboard';
+ document.body.classList.toggle('listening',listening);
+ bar.inert=mode==='off';
+ bar.dataset.mode=mode;
+ bar.classList.remove('hearing');
+ $('#commandForm').hidden=!writing;
+ $('#micText').textContent=({active:'Escuchando',starting:'Activando micrófono…',waiting:'Reconectando',error:'Micrófono inactivo'})[mode]||'';
+ if(mode==='active'&&pending)heard.textContent=pending.prompt;
+ else if(mode==='active'){
+  heard.textContent='Solo pruebas · El navegador puede enviar audio a un servicio externo.';
+  clearTimeout(feedbackTimer);
+  feedbackTimer=setTimeout(()=>{if(!pending&&!bar.classList.contains('hearing'))heard.textContent='Prueba «Muéstrame la pieza 24»'},4700)
+ }else heard.textContent=message||'';
+ $('#stopVoice').innerHTML=icon(listening?'stop':'close');
+ $('#stopVoice').setAttribute('aria-label',listening?'Detener escucha':'Cerrar control');
+ for(const button of [$('#voiceToggle'),$('#detailMic')]){
+  button.innerHTML=icon(listening?'stop':'mic');
+  button.setAttribute('aria-pressed',String(listening));
+  button.setAttribute('aria-label',listening?'Detener escucha':'Activar control por voz');
+  button.title=listening?'Detener escucha':'Activar voz · Solo datos ficticios. El navegador puede enviar audio para transcribirlo.'
  }
- e.dictated=true;
- $('#heard').textContent='«'+raw+'»';
- draft().unshift(e);tab=e.id?0:1;selection=e.id;
- if(e.id&&camera.zoom>1.05)reset(camera.view);
- if(e.id&&camera.view&&camera.view!==(e.id<30?1:2))reset();
- refresh();$('#entries').scrollTop=0;
- assistant.received(e.category===7);
- toast(e.id?'Pieza '+e.id+' · '+e.kind+' · Borrador':e.category===7?'Frase por revisar en Notas clínicas':noteNames[e.category]+' · Borrador')
+ if(!listening){
+  clearTimeout(feedbackTimer);clearPending();previousEntry=null;input.value='';
+  assistant.help(false)
+ }
 }
-$('#simulate').onclick=()=>{
- stopVoice();clearTimeout(simulateTimer);
- let phrases=['Pieza 24, caries oclusal','Pieza 47, restauración mesial','Pieza 21, fractura incisal','Nota Paciente solicita control en febrero'];
- let raw=phrases.find(r=>!draft().some(e=>e.raw===r))||phrases[0];
- let words=raw.split(' '),i=0;
- function step(){if(dialog.open)return;$('#heard').textContent=words.slice(0,++i).join(' ')+'…';if(i<words.length)simulateTimer=setTimeout(step,280);else ingest(raw)}
- step()
+new ResizeObserver(()=>document.body.style.setProperty('--voice-h',bar.offsetHeight+12+'px')).observe(bar);
+function stopVoice(){speech.stop()}
+function toggleVoice(){
+ if(speech.running)return stopVoice();
+ if(!bar.inert)stopVoice();
+ speech.start()
+}
+$('#voiceToggle').onclick=$('#detailMic').onclick=toggleVoice;
+$('#stopVoice').onclick=stopVoice;
+$('#type').onclick=$('#writeCmd').onclick=()=>{
+ stopVoice();setVoice('keyboard','Escribe una orden o una nota');input.focus()
 };
-$('#type').onclick=()=>modal('Escribir una indicación','<label>Una frase por registro<textarea id="input" required maxlength="400" placeholder="Pieza 14, caries distal"></textarea></label><p>También puedes usar el micrófono del teclado. Si la frase no se reconoce, aparecerá en Notas clínicas para revisarla.</p>',()=>{let raw=$('#input').value;if(!raw.trim())return;dismissModal();ingest(raw)},'Añadir al borrador');
-function help(){modal('Guía de la consulta','<p class="notice">Prototipo con datos ficticios. Usa solo ejemplos. Los cambios se guardan en este navegador, sin sincronización con otros equipos.</p><h3>Odontograma</h3><p>Las 32 piezas permanentes usan la numeración FDI. D e I corresponden a la derecha e izquierda del paciente. Toca una pieza para ampliarla. Arrastra para girarla o pulsa Aislar pieza para verla sin los dientes vecinos. Las superficies coloreadas son orientativas. Comprueba sus nombres en la ficha antes de guardar. Arrastra para girar. Con zoom, arrastra para desplazar.</p><p>El color muestra el registro más reciente de toda la pieza. Las superficies se detallan en el registro. Las marcas de la visita anterior se conservan como referencia.</p><h3>Dicta una frase y haz una pausa</h3><p>«Pieza uno seis, caries oclusal»<br>«Pieza veinticinco, restauración distal»<br>«Pieza 18, ausente»<br>«Motivo de consulta, sensibilidad al frío»<br>«Plan, solicitar radiografía»</p><h3>Comandos de voz</h3><p>«Corregir, pieza 24, caries distal» reemplaza el último registro si fue un dictado de una pieza. «Detener dictado» apaga el micrófono. Mientras está activo, di «Moli, ayuda» o «Moli, cerrar ayuda» para consultar ejemplos sin añadir una nota.</p><p>Registros por pieza · '+kinds.slice(0,7).join(', ')+'. Para otros hallazgos usa el botón +.</p><p>Las frases dudosas quedan por revisar. Verifica el texto y la pieza antes de cerrar. El modelo es ilustrativo y el sistema no emite diagnósticos.</p>')}
-$('#guide').onclick=$('#help').onclick=help;
-function stopVoice(){
- let current=rec;rec=null;if(current)try{current.abort()}catch{}
- listening(false);$('#mic').classList.remove('live');$('#micText').textContent='Iniciar dictado';$('#orb').innerHTML=icon('mic');
- if($('#heard').textContent.startsWith('Escuchando'))$('#heard').textContent='Dictado detenido'
-}
-function startVoice(){
- const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;
- if(!Speech){$('#heard').textContent='Sin reconocimiento de voz. Prueba «Escribir» o «Probar ejemplo».';return}
- let r=new Speech();rec=r;r.lang='es-VE';r.continuous=true;r.interimResults=true;
- listening(true);$('#mic').classList.add('live');$('#micText').textContent='Detener dictado';$('#orb').innerHTML=icon('stop');$('#heard').textContent='Escuchando…';
- let handled=new Set();
- r.onresult=ev=>{
-  if(rec!==r)return;
-  let interim='';
-  for(let i=ev.resultIndex;i<ev.results.length;i++){
-   let item=ev.results[i],txt=item[0].transcript.trim();
-   if(rec!==r)break;
-   if(!item.isFinal)interim+=' '+txt;
-   else if(!handled.has(i)){handled.add(i);ingest(txt)}
-  }
-  if(interim&&rec===r)$('#heard').textContent=interim
- };
- r.onerror=e=>{if(r!==rec)return;stopVoice();$('#heard').textContent=e.error==='no-speech'?'No se detectó voz. Intenta de nuevo.':'Micrófono no disponible. Prueba «Escribir» o «Probar ejemplo».'};
- r.onend=()=>{if(rec===r)stopVoice()};
- try{r.start()}catch{stopVoice();$('#heard').textContent='No se pudo iniciar. Prueba «Escribir».'}
-}
-let consent=false;
-$('#mic').onclick=()=>{
- clearTimeout(simulateTimer);if(rec)return stopVoice();
- if(consent)return startVoice();
- modal('Dictado de prueba','<p>El navegador puede enviar el audio a un servicio externo para transcribirlo. Usa frases ficticias, sin datos de pacientes ni conversaciones de terceros.</p><p>La demo conserva el texto en este navegador y no guarda grabaciones. Revisa siempre cada anotación.</p>',()=>{consent=true;dismissModal();startVoice()},'Activar micrófono')
+$('#commandForm').onsubmit=e=>{
+ e.preventDefault();
+ const raw=input.value.trim();if(!raw)return;
+ input.value='';executeCommand(raw)
 };
+function closePiece(){
+ if(!inspecting())return;
+ returnToChart();
+ dialog.close();dialog.classList.remove('editor');selection=null;dirty=false;highlight()
+}
+function confirmChange(label,entry,apply){
+ const person=pat(),snapshot=JSON.stringify(entry);
+ pending={apply,person,entry,snapshot,until:Date.now()+15000,prompt:label+' · Di «Confirmar» o «Cancelar».'};
+ expiry=setTimeout(()=>{clearPending();report('Se canceló el cambio. El borrador sigue igual.')},15000);
+ report(pending.prompt)
+}
+function executeCommand(raw){
+ if(!visible())return;
+ const current=inspecting()?selection:null;
+ const cmd=interpret(raw,current,previousEntry);
+ const {type}=cmd;
+ if(type==='stop'){stopVoice();toast('Escucha detenida');return}
+ if(type==='cancel'){clearPending();report('Sin cambios');return}
+ if(type==='confirm'){
+  const p=pending;clearPending();
+  if(!p||Date.now()>p.until||pat()!==p.person||!draft().includes(p.entry)||JSON.stringify(p.entry)!==p.snapshot||dirty)
+   return report('No hay cambios pendientes para confirmar.');
+  return p.apply()
+ }
+ clearPending();
+ if(type==='help'||type==='closeHelp'){
+  const shown=type==='help';
+  const ok=assistant.help(shown);
+  return report(ok?(shown?'Haz una pausa después de cada orden.':'Ayuda cerrada'):'Prueba «Ver pieza 24» o «Vista completa»')
+ }
+ if(type==='turn'||type==='front'){
+  turn(cmd.direction||'front',cmd.small);
+  return report(type==='front'?'Vista frontal':'Giro hacia '+(['derecha','izquierda'].includes(cmd.direction)?'la ':'')+cmd.direction)
+ }
+ if(type==='zoom'){zoom(cmd.step*.2);return report('Zoom · '+Math.round(camera.zoom*100)+' %')}
+ if(type==='reset'){if(current)$('#align').click();else reset(camera.view);return report('Vista restablecida')}
+ if(type==='isolate'){
+  if(!current)return report('Primero di qué pieza quieres ver.');
+  if(!!camera.isolate!==cmd.value)$('#isolate').click();
+  return report('Pieza '+current+(cmd.value?' aislada':' con sus vecinas'))
+ }
+ if(type==='unknown')return report('No entendí la orden. Di «Ayuda».');
+ if(dirty)return report('Guarda o cancela la edición manual antes de cambiar de pieza.');
+ if(type==='focus'){
+  tooth(cmd.id);return report('Pieza '+cmd.id+' · '+$('#designation').textContent)
+ }
+ if(type==='view'||type==='back'){
+  closePiece();
+  if(type==='view')reset(cmd.view);
+  return report(['Vista completa','Arcada superior','Arcada inferior'][camera.view])
+ }
+ if(type==='tab'){
+  closePiece();tab=cmd.tab;list();
+  if($('#viewer').classList.contains('big'))$('#exit').click();
+  if(matchMedia('(max-width:800px)').matches)$('.record').scrollIntoView({block:'center',behavior:reduced.matches?'instant':'smooth'});
+  return report(tab?'Notas clínicas':'Registro de piezas')
+ }
+ function changed(entry,focusId,message){
+  previousEntry=entry;
+  tab=entry&&!entry.id?1:0;
+  if(current&&!focusId)closePiece();
+  if(!current&&entry?.id&&(camera.zoom>1.05||camera.view&&camera.view!==(entry.id<30?1:2)))reset();
+  if(!current)selection=entry?.id||null;
+  refresh();$('#entries').scrollTop=0;
+  if(focusId){surfacePreview(0);tooth(focusId)}
+  if(!canSave)return report('Cambio temporal · No se pudo guardar en el navegador.');
+  report(message);assistant.received(false)
+ }
+ const label=e=>e?.id?'Pieza '+e.id+' · '+e.kind+(e.face?' · '+e.face:''):noteNames[e.category]+' · '+e.note;
+ if(type==='remove'||type==='undo'){
+  let matches=type==='undo'?draft().filter(e=>e===previousEntry):draft().filter(e=>e.id===cmd.id&&(!cmd.kind||e.kind===cmd.kind)&&(!cmd.face||e.face===cmd.face));
+  if(!matches.length)return report('No hay un registro coincidente en este borrador.');
+  if(matches.length>1)return report('Hay varios registros. Indica hallazgo y superficie.');
+  const e=matches[0];
+  return confirmChange('¿Eliminar '+label(e).slice(0,72)+'?',e,()=>{
+   draft().splice(draft().indexOf(e),1);changed(null,current,'Eliminado · '+label(e))
+  })
+ }
+ const e=cmd.entry;
+ if(!e)return;
+ const duplicate=draft().find(x=>e.id?x.id===e.id&&x.kind===e.kind&&x.face===e.face:x.category===e.category&&x.note===e.note);
+ if(duplicate)return report('Ya existe en el borrador · '+label(e));
+ if(type==='correct'){
+  const original=previousEntry;
+  if(!original?.id||!draft().includes(original))return report('Solo puedes corregir el último dictado de esta sesión.');
+  return confirmChange('¿Cambiar '+label(original)+' por '+label(e)+'?',original,()=>{
+   e.previous=original.raw;draft().splice(draft().indexOf(original),1,e);
+   changed(e,current?e.id:null,'Corregido · '+label(e))
+  })
+ }
+ draft().unshift(e);
+ changed(e,current&&e.id?e.id:null,label(e)+' · Borrador')
+}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stopVoice()});
 window.addEventListener('pagehide',stopVoice);
-
+dialog.addEventListener('input',()=>{if(inspecting()){dirty=true;clearPending()}});
+function help(){modal('Guía de la consulta','<p class="notice">Prototipo con datos ficticios. Usa solo ejemplos. Los cambios se guardan en este navegador, sin sincronización con otros equipos.</p><h3>Odontograma</h3><p>Las 32 piezas permanentes usan la numeración FDI. D e I corresponden a la derecha e izquierda del paciente. Toca una pieza para ampliarla. Arrastra para girarla o pulsa Aislar pieza para verla sin los dientes vecinos. Las superficies coloreadas son orientativas. Comprueba sus nombres en la ficha antes de guardar. Arrastra para girar. Con zoom, arrastra para desplazar.</p><p>El color muestra el registro más reciente de toda la pieza. Las superficies se detallan en el registro. Las marcas de la visita anterior se conservan como referencia.</p><h3>Control por voz</h3><p>El navegador puede enviar audio a un servicio externo para transcribirlo. Usa únicamente datos ficticios. Toca el micrófono y concede el permiso. Al ver «Escuchando», di una orden y haz una pausa. También puedes escribir órdenes desde el menú del paciente.</p><p>«Muéstrame la pieza veinticuatro»<br>«Aísla la pieza» · «Gira a la derecha»<br>«Acércate» · «Vista frontal» · «Vista completa»<br>«Arcada superior» · «Ver notas»</p><h3>Registrar y corregir</h3><p>«Pieza 24, caries oclusal» o, con una pieza abierta, «Anota caries oclusal». Para texto libre empieza con «Nota». Comprueba cada borrador. Para cambiar el último dictado de esta sesión, di «Corrige, pieza 24, caries distal». «Quita esto» requiere una pieza abierta. Para confirmar un cambio o eliminación di «Confirmar» o «Cancelar» en 15 segundos.</p><p>Di «Ayuda» para ver ejemplos y «Apaga el micrófono» para salir. Las frases que no coinciden con una orden se descartan. Las órdenes no finalizan la consulta.</p><p>Registros por pieza · '+kinds.slice(0,7).join(', ')+'. El modelo es ilustrativo. Revisa siempre los datos antes de cerrar la consulta.</p>')}
+$('#help').onclick=help;
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 function underline(){
  let active=$('.tabs .active');
@@ -291,26 +381,10 @@ $('#profile').onclick=()=>menu($('#patientMenu').inert);
 document.addEventListener('click',e=>{if(!e.target.closest('#profile'))menu(false)});
 document.addEventListener('focusin',e=>{if(!e.target.closest('.switcher'))menu(false)});
 $('#quick').onclick=()=>$('#background').click();
-function listening(value){
- document.body.classList.toggle('listening',value);
- $('#voiceToggle').innerHTML=icon(value?'stop':'mic');
- $('#voiceToggle').setAttribute('aria-label',value?'Detener dictado':'Dictado por voz')
-}
-function voicePanel(open){
- $('#voice').inert=!open;
- $('#voiceToggle').setAttribute('aria-expanded',String(open));
- if(!open){stopVoice();clearTimeout(simulateTimer)}
-}
-$('#voiceToggle').onclick=()=>{
- if(rec){stopVoice();return}
- if($('#voice').inert)voicePanel(true);
- else if(consent)$('#mic').click();
- else voicePanel(false)
-};
-$('#dismiss').onclick=()=>voicePanel(false);
 document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'&&!bar.inert){e.preventDefault();stopVoice();return}
  if(e.key==='Escape'&&dialog.open&&dialog.classList.contains('editor')){e.preventDefault();dismissModal()}
- else if(e.key==='Escape'&&!dialog.open){menu(false);voicePanel(false)}
+ else if(e.key==='Escape'&&!dialog.open){menu(false)}
 });
 $$('.num').forEach(b=>{
  const link=v=>$$('#entries [data-piece="'+b.dataset.id+'"]').forEach(el=>el.classList.toggle('linked',v));

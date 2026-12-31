@@ -17,15 +17,15 @@ export function createAssistant({pending,openReview,icon}){
   if(!quiet.matches)trigger.animate([{transform:'translateY(0) rotate(0)'},{transform:'translateY(-5px) rotate(-6deg)',offset:.37},{transform:'translateY(0) rotate(0)'}],{duration:560,easing:'ease-in-out'})
  }
  function hint(key,text){
-  if(disabled||opened||seen.has(key)||document.hidden||mobile.matches||dialog.open&&!dialog.classList.contains('editor'))return;
+  if(disabled||opened||document.body.classList.contains("listening")||seen.has(key)||document.hidden||mobile.matches||dialog.open&&!dialog.classList.contains('editor'))return;
   dismissHint();seen.add(key);message.textContent=text;host.classList.add('speaking');nod();
   hideTimer=setTimeout(dismissHint,6100)
  }
  function context(){
-  if(document.body.classList.contains('inspecting'))return 'tooth';
   if(document.body.classList.contains('listening'))return 'live';
+  if(document.body.classList.contains('inspecting'))return 'tooth';
   if(pending())return 'review';
-  if(!$('#voice').inert)return 'voice';
+
   if($('[data-tab="1"]').classList.contains('active'))return 'notes';
   if($('#viewer').classList.contains('moved'))return 'zoom';
   if($('#viewer').classList.contains('focus'))return 'arch';
@@ -36,7 +36,7 @@ export function createAssistant({pending,openReview,icon}){
  function guidance(mode){
   const views=action('reset','Restablecer vista',()=>$('#reset').click());
   const guide=action('help','Guía de uso',()=>$('#help').click());
-  const voice=action('mic','Abrir dictado',()=>$('#voiceToggle').click());
+  const voice=action('mic','Activar voz',()=>$('#voiceToggle').click());
   const notes=action('note','Ver notas',()=>$('[data-tab="1"]').click());
   const addNote=action('plus','Añadir nota',()=>{$('[data-tab="1"]').click();$('#add').click()});
   const check=action('note','Revisar frase',openReview);
@@ -56,8 +56,7 @@ export function createAssistant({pending,openReview,icon}){
    return ['Pieza '+n,text,[isolate,align]]
   }
   if(mode==='review')return ['Dictado pendiente',pending()===1?'Una frase quedó sin clasificar. Revisa el texto y elige su sección antes de cerrar la consulta.':'Hay '+pending()+' frases sin clasificar. Revisa cada una antes de cerrar la consulta.',[check,notes]];
-  if(mode==='live')return ['Dictado activo','Di «Pieza 24, caries oclusal» y haz una pausa. Para corregir la última pieza, di «Corregir, pieza 24, caries distal». Di «Moli, cerrar ayuda» para seguir dictando o «Detener dictado» para terminar.',[action('stop','Detener dictado',()=>$('#mic').click())]];
-  if(mode==='voice')return ['Dicta una frase a la vez','Prueba con «Pieza 24, caries oclusal». Durante el dictado, di «Moli, ayuda» para verme o «Moli, cerrar ayuda» para ocultar esta guía.',[action('keyboard','Escribir',()=>$('#type').click()),guide]];
+  if(mode==='live')return ['Control por voz','Di «Muéstrame la pieza 24», «Gira a la derecha» o «Anota caries oclusal». Haz una pausa entre órdenes. Di «Vista completa» para volver o «Apaga el micrófono» para terminar.',[action('stop','Detener escucha',()=>$('#stopVoice').click())]];
   if(mode==='notes')return ['Notas clínicas','Pulsa el lápiz para corregir una nota. Si usas el dictado, empieza con «Motivo de consulta» o «Plan de tratamiento».',[addNote,voice]];
   if(mode==='zoom')return ['Explora la arcada','Con la vista ampliada puedes arrastrar el modelo para desplazarlo. Restablece el encuadre para volver a girarlo.',[views,voice]];
   if(mode==='arch')return ['Una arcada a la vez','Toca un diente o su número para ampliarlo. Cuando cierres la ficha, volverás a esta misma vista.',[full,voice]];
@@ -100,7 +99,7 @@ export function createAssistant({pending,openReview,icon}){
   if(mode!==lastContext){
    dismissHint();lastContext=mode;
    if(mode==='tooth')hint('tooth','Usa «Aislar pieza» para verla sin los dientes vecinos.');
-   if(mode==='voice')hint('voice','Durante el dictado puedes decir «Moli, ayuda».');
+
    if(mode==='zoom')hint('zoom','Ahora puedes arrastrar el modelo para desplazarlo.')
   }
   vibrate();if(opened)render()
@@ -119,13 +118,7 @@ export function createAssistant({pending,openReview,icon}){
  }
  function sessionStorageSafe(){try{return sessionStorage.getItem('moli.welcome')==='1'}catch{return false}}
  return {
-  command(phrase){
-   if(!/^(moli|molly|moly) (ayuda|abrir ayuda|cerrar ayuda|ocultar ayuda)$/.test(phrase))return false;
-   if(disabled){$('#heard').textContent='Moli está oculta. Puedes mostrarla en el menú del paciente.';return true}
-   if(/cerrar|ocultar/.test(phrase))close();else open();
-   $('#heard').textContent=opened?'Ayuda de Moli · Dictado activo':'Ayuda cerrada · Dictado activo';
-   return true
-  },
+  help(show){if(disabled)return false;if(show)open();else close();return true},
   received(review){
    vibrate();
    if(disabled)return;

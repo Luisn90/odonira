@@ -98,7 +98,7 @@ $('#isolate').onclick=()=>{
  $('#isolate span').textContent=next?'Ver arcada':'Aislar pieza';
  glide({...camera,isolate:next},440)
 };
-$('#align').onclick=()=>glide({...camera,...targetPose},510);
+$('#align').onclick=()=>glide({...camera,...targetPose,zoom:1},510);
 function regionAt(e){
  if(!target||!lastLens||anim)return 0;
  const {base,panX,panY,scale,yaw,pitch}=lastLens;
@@ -157,7 +157,7 @@ function draw(fast=false){
   const txScreen=(box.left+box.width/2-r.left)/r.width;
   const tyScreen=(box.top+box.height/2-r.top)/r.height;
   const span=Math.min(box.width*.48,box.height*.66,345);
-  const closeScale=span/pose.span;
+  const closeScale=span/pose.span*zoom;
   scale+=amount*(closeScale-scale);
   panX+=(txScreen-.5-panX-tx*closeScale/w)*amount;
   panY+=(tyScreen-.5-panY-ty*closeScale/h)*amount;
@@ -219,12 +219,19 @@ function glide(next,time){
  viewer.classList.toggle('moved',camera.zoom!==1||Math.abs(camera.pitch)>.15);
  queue()
 }
+export function turn(direction,small=false){
+ const limit=previous?(camera.isolate?1.48:1.06):.99;
+ const vertical=previous?1.33:.64,step=small?.14:.36;
+ const yaw=direction==='front'?0:clamp(camera.yaw+step*({derecha:1,izquierda:-1}[direction]||0),-limit,limit);
+ const pitch=direction==='front'?0:clamp(camera.pitch+step*({arriba:1,abajo:-1}[direction]||0),-vertical,vertical);
+ glide({...camera,yaw,pitch},440)
+}
 export function reset(view=0){
  $$('.views button').forEach(b=>{const on=+b.dataset.view===view;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on)});
  $('.slide').style.transform='translateX('+100*view+'%)';
  glide(defaults(view),view&&camera.view&&view!==camera.view?760:630)
 }
-function zoom(delta){glide({...camera,zoom:clamp(camera.zoom+delta,.75,2.3),panX:0,panY:0},410)}
+export function zoom(delta){glide({...camera,zoom:clamp(camera.zoom+delta,.75,previous?1.4:2.3),panX:0,panY:0},410)}
 $('#plus').onclick=()=>zoom(.25);$('#minus').onclick=()=>zoom(-.25);$('#reset').onclick=()=>reset(camera.view);
 $$('[data-view]').forEach(b=>b.onclick=()=>reset(+b.dataset.view));
 function expand(){
