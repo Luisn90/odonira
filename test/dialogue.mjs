@@ -56,3 +56,42 @@ await ai.configure('talk','',true);
 assert.equal(ai.speak,true);
 assert.deepEqual(await ai.plan('desconocido',null,null),{steps:[]});
 assert.equal(ai.usage.plan,1);
+let sample,closed=0,updates=[],notes=[];
+const check=speechSession({Speech:FakeSpeech,turns:true,visible:()=>true,
+ monitor:(send,fail,ready)=>{sample=send;ready();return ()=>closed++},notice:t=>notes.push(t),
+ state:(s,m)=>updates.push([s,m]),execute:x=>heard.push(x)});
+check.start();
+assert.equal(active.continuous,false);
+for(let i=0;i<6;i++)sample(.04);
+assert.match(notes.at(-1),/Sonido/);
+const old=active;
+active.onerror({error:'no-speech'});
+await new Promise(r=>setTimeout(r,420));
+assert.notEqual(active,old);
+assert.equal(active.lang,'es-ES');
+old.onresult(event);assert.equal(heard.length,1);
+active.onsoundstart();active.onend();
+assert.equal(updates.at(-1)[0],'error');
+assert.match(updates.at(-1)[1],/no transcribe/);
+assert.equal(closed,1);
+console.log('OK · señal sin texto, reintento, descarte de eventos antiguos y cierre')
+let allow,release=0;
+const auto=speechSession({Speech:FakeSpeech,turns:true,visible:()=>true,
+ monitor:(send,fail,ready)=>{allow=ready;return ()=>release++},
+ state:(s,m)=>updates.push([s,m]),execute:x=>heard.push(x)});
+const before=starts;
+auto.start();
+assert.equal(starts,before);
+assert.equal(updates.at(-1)[0],'starting');
+allow({readyState:'live'});
+assert.equal(starts,before+1);
+assert.equal(updates.at(-1)[0],'active');
+active.onresult(event);
+auto.pause();auto.resumeAfterSpeech();
+assert.equal(starts,before+2);
+auto.stop();
+assert.equal(release,1);
+auto.start();auto.stop();allow();
+assert.equal(starts,before+2);
+assert.equal(release,2);
+console.log('OK · permiso, inicio automático, reanudación y cancelación antes del permiso')

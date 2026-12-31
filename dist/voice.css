@@ -65,3 +65,8 @@
 #aiOptions .confirm input{flex:none}
 @media(max-height:580px){#patientMenu{max-height:calc(100dvh - var(--head) - 15px);overflow:auto}}
 #voice.pending #heard{max-height:8.68em}
+#voice[data-mode=active] #equalizer b{animation:none;transform:scaleY(var(--volume,.12));transition:transform .08s}
+#useAudio{font-size:.73rem;line-height:1.15;color:#284fce;background:#edf3ff;border-radius:14px;padding:6px;width:62px;flex:none}
+#voice:has(#useAudio:not([hidden])){gap:4px;padding-inline:10px}
+#voice[data-mode=error] #heard{max-height:7em}
+@media(max-width:420px){#voice:has(#useAudio:not([hidden])) #writeCmd{display:none}}
