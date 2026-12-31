@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {testAgent,elevenSession,safeCommand} from '../dist/eleven.mjs';
+import {testAgent,pairedAgent,elevenSession,safeCommand} from '../dist/eleven.mjs';
 assert.equal(await testAgent(''),'');
 await assert.rejects(testAgent('#nira=agent_untrusted'));
 assert.equal(safeCommand('selecciona la pieza 11',null).id,11);
@@ -21,3 +21,9 @@ assert.equal(closed,1);
 assert.deepEqual(calls,['mesial','selecciona mesial']);
 await assert.rejects(testAgent('', '?nira='));
 await assert.rejects(testAgent('', '?nira=agent_untrusted'));
+const home=new URL('https://example.test/');
+const storage={getItem:()=>null,setItem(){throw Error('Invalid link was saved')}};
+assert.equal(await pairedAgent(home,storage),'');
+await assert.rejects(pairedAgent(new URL('/voz/agent_wrong',home),storage));
+await assert.rejects(pairedAgent(home,{getItem:()=>'agent_wrong'}));
+await assert.rejects(pairedAgent(new URL('/voz/',home),storage));

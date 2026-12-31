@@ -1,4 +1,4 @@
-import {testAgent,elevenSession,safeCommand} from './eleven.mjs';
+import {pairedAgent,elevenSession,safeCommand} from './eleven.mjs?v=voice3';
 import {handsFree} from './handsfree.mjs';
 import {voiceGate} from './voice-gate.mjs';
 import {monitorInput} from './input-meter.mjs';
@@ -241,7 +241,7 @@ const browserSpeech=speechSession({
  activity(phase){
   if(spoken||gate.quiet)return;
   bar.classList.toggle('has-sound',phase==='sound');
-  $('#micText').textContent=phase==='sound'?'Nira · Recibiendo voz':'Nira · Escuchando'
+  $('#micText').textContent=phase==='sound'?'Navegador · Recibiendo voz':'Nira · Navegador'
  },
  notice(text){
   if(gate.quiet||query||spoken||pending||bar.classList.contains('hearing'))return;
@@ -271,7 +271,9 @@ const wakeSpeech=speechSession({
  }
 });
 const initialHash=location.hash;
-const agentId=await testAgent(initialHash,location.search).catch(()=>null);
+let pairingStore;
+try{pairingStore=window.localStorage}catch{}
+const agentId=await pairedAgent(location,pairingStore).catch(()=>null);
 window.addEventListener('hashchange',()=>{
  if(location.hash!==initialHash&&[location.hash,initialHash].some(h=>h.startsWith('#nira=')))location.reload()
 });
@@ -481,7 +483,7 @@ function setVoice(mode,message){
  bar.dataset.mode=mode;bar.classList.remove('has-sound');
  bar.classList.remove('hearing');
  $('#commandForm').hidden=!writing;
- $('#micText').textContent=({active:agentId?'Nira · ElevenLabs':'Nira · Dictado activo',starting:agentId?'Nira · Conectando':'Activando micrófono…',waiting:'Reconectando',error:'Micrófono inactivo'})[mode]||'';
+ $('#micText').textContent=({active:agentId?'Nira · ElevenLabs':'Nira · Dictado del navegador',starting:agentId?'Nira · Conectando a ElevenLabs':'Activando micrófono…',waiting:'Reconectando',error:agentId?'Nira · ElevenLabs sin conexión':'Nira · Dictado del navegador'})[mode]||'';
  if(gate.quiet){
   $('#micText').textContent='Nira · En pausa';
   heard.textContent='Micrófono activo · Di «Escucha, Nira»';

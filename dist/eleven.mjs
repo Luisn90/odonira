@@ -14,6 +14,22 @@ export async function testAgent(hash,search=''){
  return id
 }
 
+// Pair only browsers that opened a verified test link. Validate stored IDs too.
+export async function pairedAgent({hash,search,pathname},storage){
+ const key='odonira.nira.v1';
+ const path=pathname.startsWith('/voz/');
+ const explicit=path||new URLSearchParams(search).has('nira')||/^#nira/i.test(hash);
+ if(explicit){
+  const id=path?await testAgent('#nira='+pathname.slice(5).replace(/\/$/,'')):await testAgent(hash,search);
+  if(!id)throw Error('Enlace incompleto');
+  try{storage.setItem(key,id)}catch{}
+  return id
+ }
+ let saved;
+ try{saved=storage.getItem(key)}catch{}
+ return saved?testAgent('#nira='+saved):''
+}
+
 const allowed=new Set(['focus','surface','turn','front','zoom','view','reset','isolate','back','tab','help','closeHelp']);
 export function safeCommand(raw,current){
  if(typeof raw!=='string'||raw.length>180||/\b(no|sin|borra|elimina|confirma|guarda|deshaz)\b/.test(norm(raw)))return null;
