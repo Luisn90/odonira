@@ -70,3 +70,7 @@
 #voice:has(#useAudio:not([hidden])){gap:4px;padding-inline:10px}
 #voice[data-mode=error] #heard{max-height:7em}
 @media(max-width:420px){#voice:has(#useAudio:not([hidden])) #writeCmd{display:none}}
+#voice.quiet #micText{color:#785114}
+#voice.quiet #equalizer b{display:none}
+#voice.quiet #equalizer::before{content:"";width:5px;height:13px;border-inline:3px solid #b27821;margin:0 6px}
+body:has(#voice.quiet) :is(#detailMic,#voiceToggle){animation:none;background:#92631f}

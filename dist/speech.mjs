@@ -1,10 +1,11 @@
 // Keep the session explicit and stop permanently on permission, network or audio errors.
-export function speechSession({Speech,state,interim,execute,visible,monitor,level,notice,turns=false}){
+export function speechSession({Speech,state,interim,execute,visible,monitor,level,notice,turns=false,standby=()=>false}){
  let paused=false,running=false,recognizer=null,retry=null,failures=0;
  let track,closeMeter,watch,alternate=false,signal=false,measured=false,peakFrames=0;
  function arm(ms,callback){clearTimeout(watch);watch=setTimeout(callback,ms)}
  function stalled(){
   if(!running||paused||!recognizer)return;
+  if(standby())return;
   if(!signal){
    notice?.(measured?'Sin señal. Revisa el micrófono de entrada y el silencio.':'Sin dictado. Revisa la entrada de audio o usa Amazon.');
    return
@@ -17,7 +18,7 @@ export function speechSession({Speech,state,interim,execute,visible,monitor,leve
   retry=setTimeout(listen,350)
  }
  function sound(){
-  if(!running||paused||signal||!recognizer)return;
+  if(standby()||!running||paused||signal||!recognizer)return;
   signal=true;notice?.('Sonido detectado · Esperando texto…');arm(8500,stalled)
  }
  const errors={
@@ -45,7 +46,7 @@ export function speechSession({Speech,state,interim,execute,visible,monitor,leve
   if(!running||!visible())return stop();
   let r;
   try{
-   r=new Speech();recognizer=r;r.lang=alternate?'es-ES':turns?'es-MX':'es-VE';r.continuous=!turns;r.interimResults=true;r.maxAlternatives=1;
+   r=new Speech();recognizer=r;r.lang=alternate?'es-ES':turns?'es-MX':'es-VE';r.continuous=standby()||!turns;r.interimResults=!standby();r.maxAlternatives=1;
    const started=Date.now(),handled=new Set();
    signal=false;peakFrames=0;
    arm(12000,()=>{if(r===recognizer)stop('No se inició el dictado. Revisa el permiso del micrófono.')});
@@ -64,22 +65,33 @@ export function speechSession({Speech,state,interim,execute,visible,monitor,leve
      const result=e.results[i],text=result[0].transcript.trim();
      if(!text||handled.has(i))continue;
      failures=0;
-     if(!result.isFinal){signal=true;arm(8500,stalled);live+=text+' ';}
-     else{clearTimeout(watch);signal=false;handled.add(i);execute(text)}
+     if(!result.isFinal){if(standby())continue;signal=true;arm(8500,stalled);live+=text+' ';}
+     else{
+      clearTimeout(watch);signal=false;handled.add(i);
+      const wasQuiet=standby();
+      execute(text);
+      if(r===recognizer&&wasQuiet!==standby()){
+       // Discard any additional results from the previous listening mode.
+       recognizer=null;
+       try{r.abort()}catch{}
+       retry=setTimeout(listen,180);
+       return
+      }
+     }
     }
-    if(live&&recognizer===r)interim(live.trim())
+    if(live&&!standby()&&recognizer===r)interim(live.trim())
    };
    const ended=()=>{
     if(r!==recognizer)return;
     clearTimeout(watch);
-    if(signal&&!handled.size)return stalled();
+    if(!standby()&&signal&&!handled.size)return stalled();
     recognizer=null;
     failures=Date.now()-started<2400&&!handled.size?failures+1:0;
     resume()
    };
    r.onerror=e=>{
     if(r!==recognizer)return;
-    if(e.error==='language-not-supported'&&!alternate){signal=true;return stalled()}
+    if(!standby()&&e.error==='language-not-supported'&&!alternate){signal=true;return stalled()}
     if(e.error==='no-speech')return ended();
     stop(errors[e.error]||'No se pudo escuchar. Vuelve a intentarlo.')
    };
@@ -98,7 +110,7 @@ export function speechSession({Speech,state,interim,execute,visible,monitor,leve
    state('starting','Solo datos ficticios · El navegador puede enviar audio a su servicio de voz.');
    if(!monitor)return listen();
    closeMeter=monitor(rms=>{
-    if(!running||paused)return;
+    if(standby()||!running||paused)return;
     measured=true;level?.(rms);
     peakFrames=rms>.009?peakFrames+1:0;
     if(peakFrames>=5)sound()
