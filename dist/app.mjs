@@ -218,7 +218,13 @@ const browserSpeech=speechSession({
  execute:route
 });
 const whisper=whisperSession({
- state:setVoice,visible,execute:route,transcribe:ai.transcribe,report,
+ state:setVoice,visible,execute:route,transcribe:async(audio,signal)=>{
+  const selected=inspecting()?selection:null,person=pat(),e=previousEntry;
+  const last=e?.id?{id:e.id,face:e.face,kind:e.kind}:null;
+  const data=await ai.transcribe(audio,signal,{selected,last});
+  if(person!==pat()||e!==previousEntry||selected!==(inspecting()?selection:null)||dirty)throw Error('Cambió la ficha. Repite la orden.');
+  return data
+ },report,
  level:rms=>{
   if(rms===null){bar.style.removeProperty('--volume');return}
   bar.style.setProperty('--volume',Math.min(1.15,.18+rms*12).toFixed(2))
@@ -226,7 +232,7 @@ const whisper=whisperSession({
 });
 const speech={
  get running(){return browserSpeech.running||whisper.running},
- start(){return ai.mode==='whisper'?whisper.start():browserSpeech.start()},
+ start(){return ['aws','whisper'].includes(ai.mode)?whisper.start():browserSpeech.start()},
  stop(){if(whisper.running)whisper.stop();else browserSpeech.stop()}
 };
 function cancelNira(){
@@ -248,15 +254,16 @@ function say(text){
 function trialSettings(){
  const {plan,audio}=ai.usage;
  modal('Nira · Prueba de voz',`
-  <p class="notice">Usa solo datos ficticios. Al activar Groq, se envían las órdenes no reconocidas, la pieza activa y el último hallazgo dictado, si lo hay. Whisper también envía fragmentos de audio. El modo híbrido usa el dictado del navegador, que puede transmitir el audio a su proveedor.</p>
+  <p class="notice">Usa solo datos ficticios. Amazon y Whisper reciben audio tras cada pausa. El modo híbrido usa el dictado del navegador. La IA elegida puede recibir la frase, la pieza activa y el último hallazgo dictado.</p>
   <label>Modo de voz<select id="aiMode">
-   <option value="basic">Básico · Sin Groq</option>
+   <option value="basic">Básico · Sin IA externa</option>
+   <option value="aws">Amazon · Nova 2 Sonic</option>
    <option value="hybrid">Híbrido · Navegador + Groq</option>
    <option value="whisper">Whisper + Groq · Audio por pausas</option>
   </select></label>
   <div id="aiOptions">
-   <label>Código privado de prueba<input type="password" id="trialCode" maxlength="128" autocomplete="off" placeholder="${ai.enabled?'En uso · deja vacío para conservarlo':'Código de Odonira, no la clave de Groq'}"></label>
-   <label class="confirm"><input type="checkbox" id="freeOnly" required>Uso una organización Groq Free y datos ficticios.</label>
+   <label>Código privado de prueba<input type="password" id="trialCode" maxlength="128" autocomplete="off" placeholder="${ai.enabled?'En uso · deja vacío para conservarlo':'Código privado de Odonira'}"></label>
+   <label class="confirm"><input type="checkbox" id="freeOnly" required><span id="usageTerms"></span></label>
    <label class="confirm"><input type="checkbox" id="readBack">Confirmaciones habladas si hay una voz local en español.</label>
    <small>Esta página · ${audio}/20 audios y ${plan}/20 órdenes con IA. Los límites de tu cuenta también aplican. El código se olvida al recargar.</small>
    <p>Prueba «¿Me puedes mostrar la 24 y girarla un poquito a la derecha?»</p>
@@ -269,18 +276,20 @@ function trialSettings(){
    try{
     await ai.configure(mode,pass,voice,abort.signal);
     $('#trialCode').value='';
-    $('#niraStatus').textContent=ai.enabled?(ai.mode==='hybrid'?'Híbrido':'Whisper'):'Básico';
+    $('#niraStatus').textContent=ai.enabled?(ai.mode==='aws'?'Amazon':ai.mode==='hybrid'?'Híbrido':'Whisper'):'Básico';
     document.body.classList.toggle('nira-on',ai.enabled);
     dismissModal();toast(ai.enabled?'Nira activada · Toca el micrófono':'Control básico activo')
    }catch(e){if(dialog.open&&$('#trialCode'))$('#warn').textContent=abort.signal.aborted?'No hubo respuesta. Vuelve a intentarlo.':e.message}
    finally{clearTimeout(timer);btn.disabled=false;if(verifyAccess===abort)verifyAccess=null}
   },'Aplicar');
  const mode=$('#aiMode');
- mode.value=ai.enabled?ai.mode:'hybrid';
+ mode.value=ai.enabled?ai.mode:'aws';
  $('#readBack').checked=ai.speak;
  $('#freeOnly').checked=ai.enabled;
  mode.onchange=()=>{
   const basic=mode.value==='basic';
+  $('#usageTerms').textContent=mode.value==='aws'?'Usaré datos ficticios. Verifiqué mis créditos de AWS y acepto su consumo al enviar órdenes.':'Uso Groq Free y datos ficticios.';
+  $('#freeOnly').checked=ai.enabled&&mode.value===ai.mode;
   $('#aiOptions').hidden=basic;$('#freeOnly').required=!basic;$('#warn').textContent=''
  };
  mode.onchange()
@@ -290,7 +299,7 @@ function cancelSettings(){
  if($('#trialCode'))$('#trialCode').value='';
  verifyAccess?.abort();verifyAccess=null
 }
-async function route(raw){
+async function route(raw,receivedSteps){
  if(!visible())return;
  const current=inspecting()?selection:null;
  const command=interpret(raw,current,previousEntry);
@@ -312,7 +321,7 @@ async function route(raw){
  const timeout=setTimeout(()=>token.abort(),20000);
  clearTimeout(feedbackTimer);report('Interpretando · '+raw.slice(0,90));
  try{
-  const steps=direct.length?null:(await ai.plan(raw,current,last,token.signal)).steps;
+  const steps=direct.length?null:receivedSteps??(await ai.plan(raw,current,last,token.signal)).steps;
   if(query!==token||!visible()||person!==pat()||dirty||current!==(inspecting()?selection:null))return;
   const plan=direct.length?direct:validatePlan(steps,raw,current,last);
   if(!plan.length)return report('Orden ambigua · '+raw.slice(0,90)+'. Repite con el número de pieza.');
@@ -354,7 +363,7 @@ function setVoice(mode,message){
  bar.dataset.mode=mode;bar.dataset.engine=ai.mode;
  bar.classList.remove('hearing');
  $('#commandForm').hidden=!writing;
- $('#micText').textContent=({active:ai.enabled?(ai.mode==='whisper'?'Nira · Whisper · Escuchando':'Nira · Híbrido · Escuchando'):'Escuchando',starting:'Activando micrófono…',waiting:'Reconectando',error:'Micrófono inactivo'})[mode]||'';
+ $('#micText').textContent=({active:ai.enabled?(ai.mode==='aws'?'Nira · Amazon · Escuchando':ai.mode==='whisper'?'Nira · Whisper · Escuchando':'Nira · Híbrido · Escuchando'):'Escuchando',starting:'Activando micrófono…',waiting:'Reconectando',error:'Micrófono inactivo'})[mode]||'';
  if(mode==='active'&&pending)heard.textContent=pending.prompt;
  else if(mode==='active'){
   heard.textContent=ai.enabled?'Solo pruebas · Haz una pausa entre órdenes.':'Solo pruebas · El navegador puede enviar audio a un servicio externo.';
@@ -488,7 +497,7 @@ function executeCommand(raw,cmd){
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stopVoice()});
 window.addEventListener('pagehide',()=>{stopVoice();cancelSettings();ai.configure('basic');document.body.classList.remove('nira-on');$('#niraStatus').textContent='Básico'});
 dialog.addEventListener('input',()=>{if(inspecting()){dirty=true;clearPending()}});
-function help(){modal('Guía de la consulta','<p class="notice">Prototipo con datos ficticios. Usa solo ejemplos. Los cambios se guardan en este navegador, sin sincronización con otros equipos.</p><h3>Odontograma</h3><p>Las 32 piezas permanentes usan la numeración FDI. D e I corresponden a la derecha e izquierda del paciente. Toca una pieza para ampliarla. Arrastra para girarla o pulsa Aislar pieza para verla sin los dientes vecinos. Las superficies coloreadas son orientativas. Comprueba sus nombres en la ficha antes de guardar. Arrastra para girar. Con zoom, arrastra para desplazar.</p><p>El color muestra el registro más reciente de toda la pieza. Las superficies se detallan en el registro. Las marcas de la visita anterior se conservan como referencia.</p><h3>Control por voz</h3><p>El navegador puede enviar audio a un servicio externo para transcribirlo. Usa únicamente datos ficticios. Toca el micrófono y concede el permiso. Al ver «Escuchando», di una orden y haz una pausa. También puedes escribir órdenes desde el menú del paciente.</p><p>«Muéstrame la pieza veinticuatro»<br>«Aísla la pieza» · «Gira a la derecha»<br>«Acércate» · «Vista frontal» · «Vista completa»<br>«Arcada superior» · «Ver notas»</p><h3>Registrar y corregir</h3><p>«Pieza 24, caries oclusal» o, con una pieza abierta, «Anota caries oclusal». Para texto libre empieza con «Nota». Comprueba cada borrador. Para cambiar el último dictado de esta sesión, di «Corrige, pieza 24, caries distal». «Quita esto» requiere una pieza abierta. Para confirmar un cambio o eliminación di «Confirmar» o «Cancelar» en 15 segundos.</p><p>Di «Ayuda» para ver ejemplos y «Apaga el micrófono» para salir. Activa Nira · IA desde el menú del paciente para interpretar órdenes más libres con Groq. Usa solo datos ficticios. Las propuestas de Nira requieren confirmación. Las órdenes no finalizan la consulta.</p><p>Registros por pieza · '+kinds.slice(0,7).join(', ')+'. El modelo es ilustrativo. Revisa siempre los datos antes de cerrar la consulta.</p>')}
+function help(){modal('Guía de la consulta','<p class="notice">Prototipo con datos ficticios. Usa solo ejemplos. Los cambios se guardan en este navegador, sin sincronización con otros equipos.</p><h3>Odontograma</h3><p>Las 32 piezas permanentes usan la numeración FDI. D e I corresponden a la derecha e izquierda del paciente. Toca una pieza para ampliarla. Arrastra para girarla o pulsa Aislar pieza para verla sin los dientes vecinos. Las superficies coloreadas son orientativas. Comprueba sus nombres en la ficha antes de guardar. Arrastra para girar. Con zoom, arrastra para desplazar.</p><p>El color muestra el registro más reciente de toda la pieza. Las superficies se detallan en el registro. Las marcas de la visita anterior se conservan como referencia.</p><h3>Control por voz</h3><p>El navegador puede enviar audio a un servicio externo para transcribirlo. Usa únicamente datos ficticios. Toca el micrófono y concede el permiso. Al ver «Escuchando», di una orden y haz una pausa. También puedes escribir órdenes desde el menú del paciente.</p><p>«Muéstrame la pieza veinticuatro»<br>«Aísla la pieza» · «Gira a la derecha»<br>«Acércate» · «Vista frontal» · «Vista completa»<br>«Arcada superior» · «Ver notas»</p><h3>Registrar y corregir</h3><p>«Pieza 24, caries oclusal» o, con una pieza abierta, «Anota caries oclusal». Para texto libre empieza con «Nota». Comprueba cada borrador. Para cambiar el último dictado de esta sesión, di «Corrige, pieza 24, caries distal». «Quita esto» requiere una pieza abierta. Para confirmar un cambio o eliminación di «Confirmar» o «Cancelar» en 15 segundos.</p><p>Di «Ayuda» para ver ejemplos y «Apaga el micrófono» para salir. Activa Nira · IA desde el menú del paciente para interpretar órdenes más libres con Amazon o Groq. Usa solo datos ficticios. Las propuestas de Nira requieren confirmación. Las órdenes no finalizan la consulta.</p><p>Registros por pieza · '+kinds.slice(0,7).join(', ')+'. El modelo es ilustrativo. Revisa siempre los datos antes de cerrar la consulta.</p>')}
 $('#help').onclick=help;
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 function underline(){

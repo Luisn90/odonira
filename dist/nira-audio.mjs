@@ -75,7 +75,7 @@ export function whisperSession({state,execute,visible,transcribe,level,report}){
      const data=await transcribe(wav(samples),token.signal);
      if(serial!==epoch||!visible())return;
      if(!data.text)return report('No distinguí la frase. Prueba de nuevo.');
-     await execute(data.text)
+     await execute(data.text,data.steps)
     }catch(e){if(serial===epoch)stop(e.message)}
     finally{if(controller===token)controller=null}
    });
@@ -88,7 +88,7 @@ export function whisperSession({state,execute,visible,transcribe,level,report}){
    };
    state('active')
   }catch(e){
-   if(epoch===serial)stop(e.name==='NotAllowedError'?'Permite el micrófono para usar Whisper.':'Este dispositivo no pudo iniciar Whisper. Prueba el modo híbrido.')
+   if(epoch===serial)stop(e.name==='NotAllowedError'?'Permite el micrófono para usar el audio.':'Este dispositivo no pudo iniciar el audio. Prueba el modo híbrido.')
   }
  }
  return {get running(){return live},start,stop}

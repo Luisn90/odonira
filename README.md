@@ -54,3 +54,23 @@ Ejecuta `node verify-nira.mjs` con Node 22 o superior para verificar el flujo co
 ## Recursos
 
 Las fuentes Elms Sans se distribuyen con su [licencia SIL Open Font License](dist/OFL.txt).
+
+## Prueba de voz con Amazon Nova 2 Sonic
+
+La integración opcional usa el modelo `amazon.nova-2-sonic-v1:0` en Virginia (`us-east-1`). Cada pausa cierra una orden de hasta 12 segundos. El servidor envía el fragmento, la pieza activa y el último hallazgo dictado a Bedrock. Las respuestas habladas opcionales se generan en el dispositivo. Esta versión no mantiene una conversación continua ni reproduce la voz generada por Amazon. Evita las conversaciones de fondo y usa exclusivamente datos ficticios.
+
+### Comprobación antes de configurar IAM
+
+En Node 22 o superior, ejecuta `npm ci --ignore-scripts` y luego `node test/sonic.mjs` para probar sin red con respuestas simuladas. El archivo de audio de prueba contiene «Muéstrame la pieza veinticuatro», sintetizado con meSpeak en español latinoamericano.
+
+Solo si has confirmado la cobertura de los créditos y aceptas el consumo, ejecuta `node test/sonic.mjs --live` en AWS CloudShell. Esto hace una solicitud de inferencia real con el audio sintético y la identidad de la consola. No crea roles ni modifica políticas. Una respuesta correcta confirma que el usuario de CloudShell puede consultar el modelo. El rol de producción se verifica por separado.
+
+### Configuración del proyecto alojado
+
+1. Activa los tokens OIDC en Vercel con emisor de equipo. Verifica que el equipo sea `luisn90s-projects` y el proyecto sea `odonira`.
+2. Registra el proveedor OIDC de IAM con emisor `https://oidc.vercel.com/luisn90s-projects` y audiencia `https://vercel.com/luisn90s-projects`. Sigue la [guía de Vercel para AWS](https://vercel.com/docs/oidc/aws).
+3. El rol `OdoniraSonic` debe permitir solo `sts:AssumeRoleWithWebIdentity` desde ese proveedor y exigir coincidencia exacta de la audiencia y del sujeto `owner:luisn90s-projects:project:odonira:environment:production`. Concede únicamente `bedrock:InvokeModel` para `arn:aws:bedrock:us-east-1::foundation-model/amazon.nova-2-sonic-v1:0`. No uses claves de acceso permanentes.
+4. En Vercel Production, configura `ODONIRA_AWS_ROLE` con el ARN del rol y `ODONIRA_TEST_CODE` con un código aleatorio privado de 12 a 128 caracteres. Vuelve a desplegar. No se requiere la clave de Groq.
+5. En el menú del paciente abre **Nira · IA**, elige **Amazon · Nova 2 Sonic** y escribe el código privado. Aplicar comprueba la conexión al rol mediante STS sin invocar el modelo. Tras activar el micrófono, cada fragmento de voz enviado consume cuota de AWS, incluso si es una orden básica. Espera la respuesta antes de dictar la siguiente orden.
+
+El límite por página y por instancia no es un límite de gasto. Desactiva el acceso retirando el permiso del rol y las variables de producción y vuelve a desplegar.

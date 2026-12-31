@@ -59,7 +59,7 @@
 #niraStatus{margin-left:auto;color:#4463ad;font-size:.76rem;background:#eaf1ff;padding:4px 9px;border-radius:12px}
 .nira-on #niraStatus{color:#086556;background:#e0f7ec}
 .nira-on #voiceToggle:not([aria-pressed=true]){box-shadow:0 0 0 3px white,0 0 0 5px #a4bcff}
-#voice[data-engine=whisper] #equalizer b{animation:none;transform:scaleY(var(--volume,.18));transition:transform .09s}
+#voice:is([data-engine=whisper],[data-engine=aws]) #equalizer b{animation:none;transform:scaleY(var(--volume,.18));transition:transform .09s}
 #aiOptions small{display:block;color:#61728a;line-height:1.45}
 #aiOptions .confirm{align-items:start}
 #aiOptions .confirm input{flex:none}
