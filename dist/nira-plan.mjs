@@ -1,5 +1,5 @@
 import {interpret} from './commands.mjs';
-import {norm,nums,faces,kinds} from './parse.mjs';
+import {norm,nums,faces,kinds,validFaces} from './parse.mjs';
 
 export const moves={
  superior:{type:'view',view:1},inferior:{type:'view',view:2},completa:{type:'view',view:0},
@@ -53,15 +53,36 @@ export function validatePlan(steps,phrase,selected,last){
 
 // Chain well-defined movements offline, allowing one explicit finding at the end.
 export function localPlan(raw,selected){
- const parts=raw.split(/(?:[,;]|\s+(?:y|luego|después)\s+)\s*(?=(?:mu[eé]stra|ver\b|gira|g[ií]ra|rota|mueve|ac[eé]rc|alej|a[ií]sl|enfoca|anota|registra|agrega|marca))/i);
+ if(raw.length>400)return [];
+ // Some recognizers strip all punctuation between commands.
+ const chunks=raw.trim().replace(/^(?:oye\s+)?(?:nira|odonira)\b[\s,.:!?]*/i,'').replace(/\s+/g,' ').split(/(?:[,;.]\s*|\s+)(?:y luego |y despu[eé]s |y |luego |despu[eé]s )?(?=(?:mu[eé]stra|ver\b|g[ií]ra|rota|mueve|ac[eé]rc|alej|a[ií]sl|enfoca|anota|registra|agrega|marca|selecci[oó]n|desmarca|caries\b|fractura\b|restauraci[oó]n\b))/i);
+ const parts=[];
+ for(const chunk of chunks){
+  if(/^(?:anota|registra|agrega|marca)$/i.test(parts.at(-1))&&/^(?:caries|fractura|restauraci[oó]n)\b/i.test(chunk))parts[parts.length-1]+=' '+chunk;
+  else parts.push(chunk)
+ }
  if(parts.length<2||parts.length>5)return [];
  const steps=[];
- let active=selected;
+ let active=selected,chosen=[];
  for(const [i,part] of parts.entries()){
   const command=interpret(part,active);
-  if(command.type==='focus')active=command.id;
-  else if(command.type==='add'){
-   if(!command.entry.id||i!==parts.length-1)return []
+  if(command.type==='focus'){
+   active=command.id;chosen=[]
+  }else if(command.type==='surface'){
+   if(!command.id||!validFaces(command.id,command.surfaces))return [];
+   if(command.id!==active){
+    if(!command.checked)return [];
+    chosen=[];active=command.id
+   }
+   chosen=faces.filter(f=>command.surfaces.includes(f)?command.checked:chosen.includes(f))
+  }else if(command.type==='add'){
+   const e=command.entry;
+   if(!e.id||i!==parts.length-1)return [];
+   if(chosen.length){
+    if(e.id!==active||e.kind==='Ausente'||e.face&&e.face!==chosen.join(', '))return [];
+    e.face=chosen.join(', ')
+   }
+   e.raw=raw
   }else if(!['zoom','turn','isolate','front'].includes(command.type)||command.type==='isolate'&&!active)return [];
   steps.push(command)
  }

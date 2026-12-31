@@ -10,7 +10,7 @@ export function wav(samples){
  for(let offset=0;offset<bytes.length;offset+=8192)data+=String.fromCharCode(...bytes.subarray(offset,offset+8192));
  return btoa(data)
 }
-export function detector(emit){
+export function detector(emit,begin=()=>{}){
  let lead=0,blocks=[],length=0,talk=0,silence=0,floor=.004,overflow=false;
  return (chunk,level)=>{
   const n=chunk.length,voiced=level>Math.max(.012,floor*3.2);
@@ -20,7 +20,7 @@ export function detector(emit){
    return
   }
   blocks.push(chunk);length+=n;
-  if(voiced){if(!talk)lead=length-n;talk+=n;silence=0}
+  if(voiced){if(!talk){lead=length-n;begin()}talk+=n;silence=0}
   else{
    silence+=n;
    if(!talk)floor=floor*.96+level*.04
@@ -41,7 +41,7 @@ export function detector(emit){
   }
  }
 }
-export function whisperSession({state,execute,visible,transcribe,level,report,muted=()=>false}){
+export function whisperSession({state,execute,visible,transcribe,level,report,muted=()=>false,context:revision=()=>null}){
  let live=false,serial=0,context,stream,source,node,controller;
  function stop(error=''){
   live=false;++serial;
@@ -69,25 +69,48 @@ export function whisperSession({state,execute,visible,transcribe,level,report,mu
    node=new AudioWorkletNode(ctx,'nira-meter');
    source.connect(node);node.connect(ctx.destination);
    for(const track of media.getTracks())track.onended=()=>{if(serial===epoch)stop('El micrófono se desconectó.')};
-   const receive=async samples=>{
-    if(!samples)return report('Orden demasiado larga. Haz una pausa antes de 12 segundos.');
-    if(controller)return report('Espera a que termine la transcripción.');
+   // Capture short follow-ups while the previous request is in flight.
+   // Never send buffered audio across a pause, context change or failed turn.
+   let queue=[],blocked=false,overrun=false,buffered=false,initial=null;
+   const discard=()=>{queue=[];blocked=true;overrun=false};
+   const drain=async()=>{
+    if(controller||!queue.length||serial!==epoch)return;
+    const item=queue.shift();
+    if(muted()||!visible()){discard();return}
+    if(item.context!==revision()){discard();return report('Cambió la ficha. Repite la orden.')}
     const token=controller=new AbortController();
     try{
      report('Transcribiendo…');
-     const data=await transcribe(wav(samples),token.signal);
+     const data=await transcribe(wav(item.samples),token.signal);
      if(serial!==epoch||!visible())return;
-     if(!data.text)return report('No distinguí la frase. Prueba de nuevo.');
-     await execute(data.text,data.steps)
+     if(!data.text){discard();return report('No distinguí la frase. Repite desde la pieza.')}
+     await execute(data.text,data.steps,item.buffered);
+     if(serial!==epoch)return;
+     if(muted()||overrun){
+      const lost=overrun;
+      discard();
+      if(lost)report('Hay demasiadas órdenes seguidas. Revisa la última y repite.')
+     }
     }catch(e){if(serial===epoch)stop(e.message)}
-    finally{if(controller===token)controller=null}
+    finally{
+     if(controller===token)controller=null;
+     if(serial===epoch&&queue.length)void drain()
+    }
    };
-   let process=detector(receive),blocked=false;
+   const receive=samples=>{
+    if(!samples){discard();return report('Orden demasiado larga. Haz una pausa antes de 12 segundos.')}
+    if(overrun||queue.length>=2){overrun=true;return}
+    queue.push({samples,buffered,context:initial});
+    buffered=false;initial=null;
+    void drain()
+   };
+   const begin=()=>{initial=revision();buffered=!!controller};
+   let process=detector(receive,begin);
    node.port.onmessage=({data})=>{
     if(serial!==epoch)return;
     if(!visible())return stop();
-    if(muted()||controller){blocked=true;return}
-    if(blocked){process=detector(receive);blocked=false}
+    if(muted()){discard();return}
+    if(blocked){process=detector(receive,begin);blocked=false;initial=null;buffered=false}
     let energy=0;for(const sample of data)energy+=sample*sample;
     const rms=Math.sqrt(energy/data.length);
     level(rms);process(data,rms)

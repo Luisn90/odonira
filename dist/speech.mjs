@@ -60,7 +60,7 @@ export function speechSession({Speech,state,interim,execute,visible,monitor,leve
    r.onresult=e=>{
     if(r!==recognizer)return;
     if(!visible())return stop();
-    let live='';
+    let live='',batched=false;
     for(let i=e.resultIndex||0;i<e.results.length&&recognizer===r;i++){
      const result=e.results[i],text=result[0].transcript.trim();
      if(!text||handled.has(i))continue;
@@ -69,7 +69,8 @@ export function speechSession({Speech,state,interim,execute,visible,monitor,leve
      else{
       clearTimeout(watch);signal=false;handled.add(i);
       const wasQuiet=standby();
-      execute(text);
+      execute(text,undefined,batched);
+      batched=true;
       if(r===recognizer&&wasQuiet!==standby()){
        // Discard any additional results from the previous listening mode.
        recognizer=null;

@@ -24,7 +24,7 @@ Usa únicamente datos ficticios. La aplicación conserva los registros en el alm
 
 El dictado requiere un navegador compatible y permiso de micrófono. El navegador puede enviar audio a su servicio de reconocimiento de voz. La aplicación no almacena grabaciones. El micrófono se apaga al ocultar la pestaña, cambiar de paciente o abrir la revisión final.
 
-Al abrir la consulta se solicita el permiso de micrófono y se inicia la conversación rápida. Cuando veas «Dictado listo», haz una pausa después de cada orden.
+Al abrir la consulta se solicita el permiso de micrófono y se inicia el dictado continuo. Cuando veas «Voz continua», prueba «Pieza 11, selecciona mesial y anota caries». Espera la propuesta antes de confirmar.
 
 - «Muéstrame la pieza 24», «Aísla la pieza», «Gira a la derecha», «Acércate» y «Vista completa» controlan el modelo.
 - «Anota caries oclusal» usa la pieza abierta. También puedes decir «Pieza 24, caries oclusal» desde la vista general.
@@ -79,12 +79,15 @@ El límite por página y por instancia no es un límite de gasto. Desactiva el a
 
 Existe una invitación privada de prueba que vence el 1 de enero de 2027 a las 06:10 UTC. Solo funciona en producción si ambas variables de Odonira están ausentes. El código aleatorio de 256 bits abre la configuración cifrada del rol. La aplicación comprueba la caducidad en cada petición y AWS verifica la identidad de Vercel. No hay credenciales de AWS en el repositorio. Antes de esa fecha se puede revocar el acceso retirando el permiso del rol. Eliminar la invitación en versiones futuras no desactiva despliegues anteriores por sí solo.
 
-### Conversación por turnos
+### Voz continua
 
-En «Nira · IA», elige «Conversación rápida · Sin código» para usar el dictado del navegador y respuestas guiadas sin enviar solicitudes a Amazon. El navegador puede usar su servicio de reconocimiento de voz. «Conversación rápida + Amazon» añade interpretación por texto para las órdenes no resueltas y requiere el código de prueba. En equipos sin reconocimiento de voz del navegador, usa «Amazon · Nova 2 Sonic · Audio».
+En «Nira · IA», elige «Voz continua · Sin código» para usar el dictado del navegador y respuestas guiadas sin enviar solicitudes a Amazon. El navegador puede usar su servicio de reconocimiento de voz. «Voz continua + Amazon» añade interpretación por texto para las órdenes no resueltas y requiere el código de prueba. En equipos sin reconocimiento de voz del navegador, usa «Amazon · Nova 2 Sonic · Audio por frases».
 
-Con «Responder en voz alta», Nira usa la síntesis de voz del dispositivo, que puede recurrir a un servicio externo si no hay voz local en español. La escucha se pausa mientras habla. Espera a que aparezca «Dictado listo» o «Escuchando». Prueba «Anota caries oclusal», «La 24», «Perdón, era la 25», «Sí» y «¿Qué anotaste?». Solo consulta el borrador activo y descarta el contexto de la conversación al detener el micrófono. Ejecuta `node test/dialogue.mjs` para comprobar los turnos y la pausa con un reconocedor simulado.
+Con «Responder en voz alta», Nira usa la síntesis de voz del dispositivo, que puede recurrir a un servicio externo si no hay voz local en español. La escucha se pausa mientras habla. Espera a que aparezca «Voz continua» o «Escuchando». Prueba «Anota caries oclusal», «La 24», «Perdón, era la 25», «Sí» y «¿Qué anotaste?». Solo consulta el borrador activo y descarta el contexto de la conversación al detener el micrófono. Ejecuta `node test/dialogue.mjs` para comprobar los turnos y la pausa con un reconocedor simulado.
 
 ### Pausa manos libres
 
 Di «Silencio, Nira» y espera «En pausa». Se cancela la propuesta pendiente y se ignoran las conversaciones, sin mostrarlas ni agregarlas a la ficha. Para continuar di «Escucha, Nira» como frase independiente. También puedes invertir el orden del nombre. La pausa mantiene el micrófono activo y el navegador puede enviar audio a su proveedor de reconocimiento. En los modos de audio se descartan las muestras destinadas a Amazon o Whisper durante la pausa. Si no hay reconocimiento del navegador, se detiene el dictado. Para detener la captura por completo di «Apaga el micrófono». Después tendrás que reactivarlo manualmente.
+
+
+La navegación y la selección se reflejan en pantalla sin interrumpir el dictado. La escucha del navegador se reanuda si termina de forma normal. El audio de Amazon y Whisper sigue procesándose por frases. Mientras se procesa una orden se pueden conservar en memoria hasta dos frases más. Cada envío consume cuota. Las frases en espera se descartan al pausar y no pueden confirmar propuestas. Ejecuta `node test/continuous.mjs` para probar ambos recorridos con proveedores simulados.
