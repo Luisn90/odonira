@@ -1,4 +1,5 @@
 const errors={
+ invitation:'Código temporal incorrecto o vencido. Revisa que lo hayas copiado completo.',
  awsSetup:'Faltan ODONIRA_AWS_ROLE o ODONIRA_TEST_CODE en Vercel. El modo básico sigue disponible.',
  oidc:'Activa OIDC en el proyecto de Vercel y vuelve a desplegar.',
  trust:'AWS rechazó la conexión de Vercel. Revisa la confianza del rol OdoniraSonic.',

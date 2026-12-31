@@ -1,3 +1,4 @@
+import {trialRole} from '../lib/trial-access.mjs';
 import {timingSafeEqual} from 'node:crypto';
 import {nums,kinds,faces} from '../dist/parse.mjs';
 import {moves,validatePlan} from '../dist/nira-plan.mjs';
@@ -37,14 +38,19 @@ export default async function handler(req,res){
  return serve(req,res)
 }
 export async function serve(req,res,adapter){
- const aws=req.body?.provider==='aws',role=process.env.ODONIRA_AWS_ROLE?.trim();
+ const aws=req.body?.provider==='aws',pass=req.headers['x-nira-code']||'';
+ const demo=aws?trialRole(pass):null;
+ const role=demo||process.env.ODONIRA_AWS_ROLE?.trim();
  res.setHeader('Cache-Control','no-store');
  const send=(status,data)=>res.status(status).json(data);
  const key=process.env.GROQ_API_KEY?.trim(),code=process.env.ODONIRA_TEST_CODE?.trim();
  if(req.method!=='POST'||!req.headers['content-type']?.startsWith('application/json'))return send(405,{error:'method'});
  if(req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin')return send(403,{error:'origin'});
- if((aws?!role:!key)||!code||code.length<12||code===key)return send(503,{error:aws?'awsSetup':'setup'});
- if(!authorized(req.headers['x-nira-code']||'',encodeURIComponent(code)))return send(401,{error:'access'});
+ if(!demo){
+  if(aws&&!role&&!code&&process.env.VERCEL_ENV==='production')return send(401,{error:'invitation'});
+  if((aws?!role:!key)||!code||code.length<12||code===key)return send(503,{error:aws?'awsSetup':'setup'});
+  if(!authorized(pass,encodeURIComponent(code)))return send(401,{error:'access'})
+ }
  try{
   const {mode,audio,phrase,selected,last}=req.body||{};
   const active=nums.includes(selected)?selected:null;

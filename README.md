@@ -74,3 +74,7 @@ Solo si has confirmado la cobertura de los créditos y aceptas el consumo, ejecu
 5. En el menú del paciente abre **Nira · IA**, elige **Amazon · Nova 2 Sonic** y escribe el código privado. Aplicar comprueba la conexión al rol mediante STS sin invocar el modelo. Tras activar el micrófono, cada fragmento de voz enviado consume cuota de AWS, incluso si es una orden básica. Espera la respuesta antes de dictar la siguiente orden.
 
 El límite por página y por instancia no es un límite de gasto. Desactiva el acceso retirando el permiso del rol y las variables de producción y vuelve a desplegar.
+
+### Invitación temporal de voz
+
+Existe una invitación privada de prueba que vence el 1 de enero de 2027 a las 06:10 UTC. Solo funciona en producción si ambas variables de Odonira están ausentes. El código aleatorio de 256 bits abre la configuración cifrada del rol. La aplicación comprueba la caducidad en cada petición y AWS verifica la identidad de Vercel. No hay credenciales de AWS en el repositorio. Antes de esa fecha se puede revocar el acceso retirando el permiso del rol. Eliminar la invitación en versiones futuras no desactiva despliegues anteriores por sí solo.
