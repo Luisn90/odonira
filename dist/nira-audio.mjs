@@ -26,8 +26,8 @@ export function detector(emit){
    if(!talk)floor=floor*.96+level*.04
   }
   if(!talk&&length>5500)length-=blocks.shift().length;
-  if(talk&&(silence>=11200||length>191000)){
-   const taken=blocks,total=length,valid=talk>=2800;
+  if(talk&&(silence>=7680||length>191000)){
+   const taken=blocks,total=length,valid=talk>=2048;
    blocks=[];length=0;talk=0;silence=0;
    if(total>191000){overflow=true;emit(null);return}
    if(valid){
@@ -38,7 +38,7 @@ export function detector(emit){
   }
  }
 }
-export function whisperSession({state,execute,visible,transcribe,level,report}){
+export function whisperSession({state,execute,visible,transcribe,level,report,muted=()=>false}){
  let live=false,serial=0,context,stream,source,node,controller;
  function stop(error=''){
   live=false;++serial;
@@ -66,7 +66,7 @@ export function whisperSession({state,execute,visible,transcribe,level,report}){
    node=new AudioWorkletNode(ctx,'nira-meter');
    source.connect(node);node.connect(ctx.destination);
    for(const track of media.getTracks())track.onended=()=>{if(serial===epoch)stop('El micrófono se desconectó.')};
-   const process=detector(async samples=>{
+   const receive=async samples=>{
     if(!samples)return report('Orden demasiado larga. Haz una pausa antes de 12 segundos.');
     if(controller)return report('Espera a que termine la transcripción.');
     const token=controller=new AbortController();
@@ -78,10 +78,13 @@ export function whisperSession({state,execute,visible,transcribe,level,report}){
      await execute(data.text,data.steps)
     }catch(e){if(serial===epoch)stop(e.message)}
     finally{if(controller===token)controller=null}
-   });
+   };
+   let process=detector(receive),blocked=false;
    node.port.onmessage=({data})=>{
     if(serial!==epoch)return;
     if(!visible())return stop();
+    if(muted()||controller){blocked=true;return}
+    if(blocked){process=detector(receive);blocked=false}
     let energy=0;for(const sample of data)energy+=sample*sample;
     const rms=Math.sqrt(energy/data.length);
     level(rms);process(data,rms)

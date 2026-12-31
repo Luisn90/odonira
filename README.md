@@ -78,3 +78,9 @@ El límite por página y por instancia no es un límite de gasto. Desactiva el a
 ### Invitación temporal de voz
 
 Existe una invitación privada de prueba que vence el 1 de enero de 2027 a las 06:10 UTC. Solo funciona en producción si ambas variables de Odonira están ausentes. El código aleatorio de 256 bits abre la configuración cifrada del rol. La aplicación comprueba la caducidad en cada petición y AWS verifica la identidad de Vercel. No hay credenciales de AWS en el repositorio. Antes de esa fecha se puede revocar el acceso retirando el permiso del rol. Eliminar la invitación en versiones futuras no desactiva despliegues anteriores por sí solo.
+
+### Conversación por turnos
+
+En «Nira · IA», elige «Conversación rápida · Sin código» para usar el dictado del navegador y respuestas guiadas sin enviar solicitudes a Amazon. El navegador puede usar su servicio de reconocimiento de voz. «Conversación rápida + Amazon» añade interpretación por texto para las órdenes no resueltas y requiere el código de prueba. En equipos sin reconocimiento de voz del navegador, usa «Amazon · Nova 2 Sonic · Audio».
+
+Con «Responder en voz alta», Nira usa la síntesis de voz del dispositivo, que puede recurrir a un servicio externo si no hay voz local en español. La escucha se pausa mientras habla. Espera a que aparezca «Te escucho» o «Escuchando». Prueba «Anota caries oclusal», «La 24», «Perdón, era la 25», «Sí» y «¿Qué anotaste?». Solo consulta el borrador activo y descarta el contexto de la conversación al detener el micrófono. Ejecuta `node test/dialogue.mjs` para comprobar los turnos y la pausa con un reconocedor simulado.

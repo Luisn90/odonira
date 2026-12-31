@@ -1,3 +1,4 @@
+import {dialogue} from './dialogue.mjs';
 import {trial} from './nira.mjs';
 import {localPlan,validatePlan} from './nira-plan.mjs';
 import {whisperSession} from './nira-audio.mjs';
@@ -210,7 +211,9 @@ const bar=$('#voice'),heard=$('#heard'),input=$('#commandText');
 let pending=null,expiry,feedbackTimer,previousEntry=null,dirty=false;
 const inspecting=()=>dialog.open&&dialog.classList.contains('editor')&&!dialog.classList.contains('leaving');
 const visible=()=>!document.hidden&&(!dialog.open||inspecting()||dialog.classList.contains('leaving'));
-const ai=trial();
+const ai=trial(),conversation=dialogue();
+const canDictate=!!(window.SpeechRecognition||window.webkitSpeechRecognition);
+let speechId=0;
 let query=null,verifyAccess=null,spoken=false,speechTimer;
 const browserSpeech=speechSession({
  Speech:window.SpeechRecognition||window.webkitSpeechRecognition,visible,state:setVoice,
@@ -218,7 +221,7 @@ const browserSpeech=speechSession({
  execute:route
 });
 const whisper=whisperSession({
- state:setVoice,visible,execute:route,transcribe:async(audio,signal)=>{
+ state:setVoice,visible,execute:route,muted:()=>spoken,transcribe:async(audio,signal)=>{
   const selected=inspecting()?selection:null,person=pat(),e=previousEntry;
   const last=e?.id?{id:e.id,face:e.face,kind:e.kind}:null;
   const data=await ai.transcribe(audio,signal,{selected,last});
@@ -237,36 +240,63 @@ const speech={
 };
 function cancelNira(){
  query?.abort();query=null;
- if(spoken){clearTimeout(speechTimer);spoken=false;window.speechSynthesis?.cancel()}
+ if(spoken){++speechId;clearTimeout(speechTimer);spoken=false;window.speechSynthesis?.cancel();browserSpeech.resumeAfterSpeech()}
 }
 function say(text){
- if(!ai.speak||!speech.running||!window.speechSynthesis||spoken)return;
- const voice=window.speechSynthesis.getVoices().find(v=>v.localService&&v.lang.startsWith('es'));
- if(!voice)return;
- const utterance=new SpeechSynthesisUtterance(text);
- utterance.voice=voice;utterance.lang=voice.lang;
- spoken=true;
- const release=()=>{clearTimeout(speechTimer);speechTimer=setTimeout(()=>{spoken=false},350)};
- utterance.onend=utterance.onerror=release;
- speechTimer=setTimeout(()=>{spoken=false},6000);
- window.speechSynthesis.speak(utterance)
+ if(!ai.speak||!speech.running||spoken||!text)return;
+ if(!window.speechSynthesis||!window.SpeechSynthesisUtterance)return toast('Este navegador no tiene salida de voz.');
+ const voices=window.speechSynthesis.getVoices().filter(v=>v.lang.toLowerCase().startsWith('es'));
+ const voice=voices.find(v=>v.localService&&/es[-_](VE|MX|US|CO)/i.test(v.lang))||voices.find(v=>v.localService)||voices[0];
+ const u=new SpeechSynthesisUtterance(text.slice(0,200));
+ if(voice)u.voice=voice;
+ u.lang=voice?.lang||'es-VE';u.rate=1.06;
+ const id=++speechId;
+ spoken=true;browserSpeech.pause();
+ const label=$('#micText'),before=label.textContent;
+ label.textContent='Nira · Hablando';
+ function release(){
+  if(id!==speechId)return;
+  clearTimeout(speechTimer);
+  speechTimer=setTimeout(()=>{
+   if(id!==speechId)return;
+   spoken=false;label.textContent=before;if(browserSpeech.running)bar.dataset.reply='yes';browserSpeech.resumeAfterSpeech()
+  },220)
+ }
+ u.onend=release;u.onerror=()=>{if(id===speechId)toast('Revisa la voz en español de tu dispositivo.');release()};
+ speechTimer=setTimeout(()=>{if(id===speechId){window.speechSynthesis.cancel();release()}},16000);
+ try{window.speechSynthesis.speak(u)}catch{release()}
+}
+function answer(text){report(text);say(text)}
+function respond(cmd){
+ if(pending)return say(cmd.type==='undo'||cmd.type==='remove'?'Hay un registro para eliminar. Revisa la pantalla y di confirmar o cancelar.':pending.prompt.split(' · Di «')[0]+' ¿Confirmas?');
+ const message=heard.textContent;
+ if(cmd.type==='focus'&&inspecting()&&selection===cmd.id)return say('Aquí tienes la pieza '+cmd.id+'.');
+ if(cmd.type==='confirm'&&message.includes('Borrador'))return say('Listo, quedó en el borrador.');
+ if(cmd.type==='cancel')return say('De acuerdo, sin cambios.');
+ if(cmd.type==='confirm'&&message.startsWith('Eliminado'))return say('Registro eliminado del borrador.');
+ if(cmd.type==='add'&&!cmd.entry.id)return say(message.endsWith('Borrador')?'Nota en borrador.':'Revisa la nota en pantalla.');
+ if(cmd.type==='zoom')return say(cmd.step>0?'Más cerca.':'Más lejos.');
+ if(cmd.type==='help')return say('Puedes pedirme una pieza, girarla o dictar un hallazgo.');
+ if(message.length<150)say(message.replaceAll(' · ', ', '))
 }
 function trialSettings(){
  const {plan,audio}=ai.usage;
  modal('Nira · Prueba de voz',`
-  <p class="notice">Usa solo datos ficticios. Amazon y Whisper reciben audio tras cada pausa. El modo híbrido usa el dictado del navegador. La IA elegida puede recibir la frase, la pieza activa y el último hallazgo dictado.</p>
+  <p class="notice">Usa solo datos ficticios. En conversación rápida, el navegador puede enviar audio a su proveedor. Si eliges «+ Amazon», las órdenes desconocidas también pasan a Amazon como texto. En los modos de audio, Amazon o Whisper reciben cada frase. La IA elegida puede recibir la frase, la pieza activa y el último hallazgo dictado.</p>
   <label>Modo de voz<select id="aiMode">
    <option value="basic">Básico · Sin IA externa</option>
-   <option value="aws">Amazon · Nova 2 Sonic</option>
+   <option value="talk" ${canDictate?'':'disabled'}>Conversación rápida · Sin código</option>
+   <option value="fast" ${canDictate?'':'disabled'}>Conversación rápida + Amazon</option>
+   <option value="aws">Amazon · Nova 2 Sonic · Audio</option>
    <option value="hybrid">Híbrido · Navegador + Groq</option>
    <option value="whisper">Whisper + Groq · Audio por pausas</option>
   </select></label>
   <div id="aiOptions">
-   <label>Código privado de prueba<input type="password" id="trialCode" maxlength="128" autocomplete="off" placeholder="${ai.enabled?'En uso · deja vacío para conservarlo':'Código privado de Odonira'}"></label>
+   <label id="passLabel">Código privado de prueba<input type="password" id="trialCode" maxlength="128" autocomplete="off" placeholder="${ai.enabled&&ai.mode!=='talk'?'En uso · deja vacío para conservarlo':'Código privado de Odonira'}"></label>
    <label class="confirm"><input type="checkbox" id="freeOnly" required><span id="usageTerms"></span></label>
-   <label class="confirm"><input type="checkbox" id="readBack">Confirmaciones habladas si hay una voz local en español.</label>
+   <label class="confirm"><input type="checkbox" id="readBack">Responder en voz alta. Si falta una voz local, el dispositivo puede usar un servicio de voz externo.</label>
    <small>Esta página · ${audio}/20 audios y ${plan}/20 órdenes con IA. Los límites de tu cuenta también aplican. El código se olvida al recargar.</small>
-   <p>Prueba «¿Me puedes mostrar la 24 y girarla un poquito a la derecha?»</p>
+   <p>Prueba «Anota caries oclusal». Cuando Nira pregunte dónde, di «La 24».</p>
   </div><div id="warn" role="status"></div>`,async()=>{
    if(verifyAccess)return;
    const mode=$('#aiMode').value,pass=$('#trialCode').value,voice=$('#readBack').checked;
@@ -276,19 +306,25 @@ function trialSettings(){
    try{
     await ai.configure(mode,pass,voice,abort.signal);
     $('#trialCode').value='';
-    $('#niraStatus').textContent=ai.enabled?(ai.mode==='aws'?'Amazon':ai.mode==='hybrid'?'Híbrido':'Whisper'):'Básico';
+    $('#niraStatus').textContent=ai.enabled?(['fast','talk'].includes(ai.mode)?'Conversación':ai.mode==='aws'?'Amazon':ai.mode==='hybrid'?'Híbrido':'Whisper'):'Básico';
     document.body.classList.toggle('nira-on',ai.enabled);
     dismissModal();toast(ai.enabled?'Nira activada · Toca el micrófono':'Control básico activo')
    }catch(e){if(dialog.open&&$('#trialCode'))$('#warn').textContent=abort.signal.aborted?'No hubo respuesta. Vuelve a intentarlo.':e.message}
    finally{clearTimeout(timer);btn.disabled=false;if(verifyAccess===abort)verifyAccess=null}
   },'Aplicar');
  const mode=$('#aiMode');
- mode.value=ai.enabled?ai.mode:'aws';
+ mode.value=ai.enabled?ai.mode:canDictate?'talk':'aws';
+ window.speechSynthesis?.getVoices();
  $('#readBack').checked=ai.speak;
  $('#freeOnly').checked=ai.enabled;
  mode.onchange=()=>{
   const basic=mode.value==='basic';
-  $('#usageTerms').textContent=mode.value==='aws'?'Usaré datos ficticios. Verifiqué mis créditos de AWS y acepto su consumo al enviar órdenes.':'Uso Groq Free y datos ficticios.';
+  const amazon=['fast','aws'].includes(mode.value);
+  const local=mode.value==='talk';
+  $('#passLabel').hidden=local;
+  $('#trialCode').disabled=local;
+  $('#readBack').checked=ai.enabled&&mode.value===ai.mode?ai.speak:amazon||local;
+  $('#usageTerms').textContent=local?'Usaré datos ficticios y el dictado del navegador.':amazon?'Usaré datos ficticios. Verifiqué mis créditos de AWS y acepto su consumo al enviar órdenes.':'Uso Groq Free y datos ficticios.';
   $('#freeOnly').checked=ai.enabled&&mode.value===ai.mode;
   $('#aiOptions').hidden=basic;$('#freeOnly').required=!basic;$('#warn').textContent=''
  };
@@ -302,17 +338,22 @@ function cancelSettings(){
 async function route(raw,receivedSteps){
  if(!visible())return;
  const current=inspecting()?selection:null;
- const command=interpret(raw,current,previousEntry);
- if(command.type==='stop'||command.type==='cancel'){
-  cancelNira();return executeCommand(raw,command)
- }
  if(spoken)return;
+ const dialogTurn=ai.enabled&&!query?conversation.read(raw,current,previousEntry,draft(),pending?.entries):null;
+ if(dialogTurn?.message){
+  if(!dialogTurn.keepProposal)clearPending();
+  return answer(dialogTurn.message)
+ }
+ const command=dialogTurn||interpret(raw,current,previousEntry);
+ if(command.type==='stop'||command.type==='cancel'){
+  cancelNira();conversation.reset();executeCommand(raw,command);return respond(command)
+ }
  if(query)return report('Nira está procesando otra orden. Espera un momento.');
  const direct=command.type==='unknown'?localPlan(raw,current):ai.enabled&&command.type==='add'&&command.entry.id?[command]:[];
  if(!direct.length&&(command.type!=='unknown'||!ai.enabled)){
   executeCommand(raw,command);
-  if(pending)say('Revisa la propuesta');
-  else if(command.type==='add'&&heard.textContent.endsWith('Borrador'))say('Anotado en el borrador');
+  conversation.remember(command);
+  respond(command);
   return
  }
  clearPending();
@@ -324,14 +365,18 @@ async function route(raw,receivedSteps){
   const steps=direct.length?null:receivedSteps??(await ai.plan(raw,current,last,token.signal)).steps;
   if(query!==token||!visible()||person!==pat()||dirty||current!==(inspecting()?selection:null))return;
   const plan=direct.length?direct:validatePlan(steps,raw,current,last);
-  if(!plan.length)return report('Orden ambigua · '+raw.slice(0,90)+'. Repite con el número de pieza.');
+  if(!plan.length){
+   report('Oí «'+raw.slice(0,80)+'». '+(current?'¿Qué hago con la pieza '+current+'?':'¿Puedes repetirlo con el número de pieza?'));
+   return say(current?'¿Qué quieres hacer con la pieza '+current+'?':'¿Puedes repetirlo con el número de pieza?')
+  }
   const additions=plan.filter(step=>step.type==='add').map(step=>step.entry);
   const correction=plan.find(step=>step.type==='correct');
-  if(correction){executeCommand(raw,correction);if(pending)say('Revisa la corrección');return}
+  if(correction){executeCommand(raw,correction);respond(correction);return}
   const same=(a,b)=>a.id===b.id&&a.kind===b.kind&&a.face===b.face;
-  if(additions.some((e,i)=>draft().some(x=>same(x,e))||additions.slice(0,i).some(x=>same(x,e))))return report('Hay un registro repetido. Revisa el borrador.');
+  if(additions.some((e,i)=>draft().some(x=>same(x,e))||additions.slice(0,i).some(x=>same(x,e))))return answer('Ese registro ya está en el borrador.');
   for(const step of plan)if(step.type!=='add')executeCommand(raw,step);
-  if(!additions.length){say('Listo');return}
+  conversation.remember(plan.at(-1));
+  if(!additions.length){respond(plan.at(-1));return}
   const target=inspecting()?selection:null,before=JSON.stringify(draft());
   const details=additions.map(e=>[e.id,e.kind,e.face].filter(Boolean).join(' ')).join(' · ');
   confirmChange('¿Anotar '+details+'?',null,()=>{
@@ -339,8 +384,9 @@ async function route(raw,receivedSteps){
    for(const entry of additions)executeCommand(raw,{type:'add',entry});
    report(canSave?'Borrador · '+details:'No se pudo guardar en este navegador.')
   });
-  say('Revisa la propuesta')
- }catch(e){if(query===token)report(e.message)}
+  pending.entries=additions;
+  say('Tengo '+additions.map(e=>[e.kind,e.face].filter(Boolean).join(' ')+' en la '+e.id).join(' y ')+'. ¿Lo anoto?')
+ }catch(e){if(query===token)answer(e.message)}
  finally{clearTimeout(timeout);if(query===token)query=null}
 }
 function report(text){
@@ -363,8 +409,9 @@ function setVoice(mode,message){
  bar.dataset.mode=mode;bar.dataset.engine=ai.mode;
  bar.classList.remove('hearing');
  $('#commandForm').hidden=!writing;
- $('#micText').textContent=({active:ai.enabled?(ai.mode==='aws'?'Nira · Amazon · Escuchando':ai.mode==='whisper'?'Nira · Whisper · Escuchando':'Nira · Híbrido · Escuchando'):'Escuchando',starting:'Activando micrófono…',waiting:'Reconectando',error:'Micrófono inactivo'})[mode]||'';
- if(mode==='active'&&pending)heard.textContent=pending.prompt;
+ $('#micText').textContent=({active:ai.enabled?(['fast','talk'].includes(ai.mode)?'Nira · Te escucho':ai.mode==='aws'?'Nira · Amazon · Escuchando':ai.mode==='whisper'?'Nira · Whisper · Escuchando':'Nira · Híbrido · Escuchando'):'Escuchando',starting:'Activando micrófono…',waiting:'Reconectando',error:'Micrófono inactivo'})[mode]||'';
+ if(mode==='active'&&ai.speak&&heard.textContent&&bar.dataset.reply==='yes'){bar.dataset.reply='';report(pending?.prompt||heard.textContent)}
+ else if(mode==='active'&&pending)heard.textContent=pending.prompt;
  else if(mode==='active'){
   heard.textContent=ai.enabled?'Solo pruebas · Haz una pausa entre órdenes.':'Solo pruebas · El navegador puede enviar audio a un servicio externo.';
   clearTimeout(feedbackTimer);
@@ -379,7 +426,7 @@ function setVoice(mode,message){
   button.title=listening?'Detener escucha':'Activar voz · Solo datos ficticios. El navegador puede enviar audio para transcribirlo.'
  }
  if(!listening){
-  cancelNira();clearTimeout(feedbackTimer);clearPending();previousEntry=null;input.value='';
+  bar.dataset.reply='';conversation.reset();cancelNira();clearTimeout(feedbackTimer);clearPending();previousEntry=null;input.value='';
   assistant.help(false)
  }
 }

@@ -1,6 +1,6 @@
 // Keep the session explicit and stop permanently on permission, network or audio errors.
 export function speechSession({Speech,state,interim,execute,visible}){
- let running=false,recognizer=null,retry=null,failures=0;
+ let paused=false,running=false,recognizer=null,retry=null,failures=0;
  const errors={
   'not-allowed':'Permite el micrófono en los ajustes del sitio y vuelve a intentarlo.',
   'service-not-allowed':'El navegador bloqueó el reconocimiento de voz. Prueba en Chrome.',
@@ -10,7 +10,7 @@ export function speechSession({Speech,state,interim,execute,visible}){
   'aborted':'El navegador interrumpió la escucha.'
  };
  function stop(error=''){
-  running=false;clearTimeout(retry);
+  running=false;paused=false;clearTimeout(retry);
   const active=recognizer;recognizer=null;
   try{active?.abort()}catch{}
   state(error?'error':'off',error)
@@ -22,6 +22,7 @@ export function speechSession({Speech,state,interim,execute,visible}){
   retry=setTimeout(listen,350+failures*450)
  }
  function listen(){
+  if(paused)return;
   if(!running||!visible())return stop();
   let r;
   try{
@@ -64,6 +65,15 @@ export function speechSession({Speech,state,interim,execute,visible}){
    running=true;failures=0;
    state('starting','Permite el micrófono · Solo datos ficticios');
    listen()
+  },
+  pause(){
+   if(!running||paused)return;
+   paused=true;clearTimeout(retry);
+   const active=recognizer;recognizer=null;
+   try{active?.abort()}catch{}
+  },
+  resumeAfterSpeech(){
+   if(running&&paused){paused=false;listen()}
   },
   stop
  }

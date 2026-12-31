@@ -15,6 +15,7 @@ const errors={
 export function trial(){
  let code='',mode='basic',speak=false,used={audio:0,plan:0};
  async function call(task,data,signal,pass=code,engine=mode){
+  if(engine==='talk'&&task==='plan')return {steps:[]};
   if(!pass)throw Error(errors.access);
   if(task!=='check'){
    if(used[task]>=20)throw Error('Has alcanzado las 20 peticiones de prueba de este modo en esta página.');
@@ -24,7 +25,7 @@ export function trial(){
   try{
    response=await fetch('/api/nira',{method:'POST',cache:'no-store',credentials:'same-origin',signal,
     headers:{'Content-Type':'application/json','X-Nira-Code':encodeURIComponent(pass)},
-    body:JSON.stringify({mode:task,...data,...(engine==="aws"?{provider:"aws"}:{})})})
+    body:JSON.stringify({mode:task,...data,...(['aws','fast'].includes(engine)?{provider:"aws"}:{})})})
   }catch{throw Error('No hay conexión con Nira. Vuelve a intentarlo.')}
   const result=await response.json().catch(()=>null);
   if(!response.ok||!result)throw Error(errors[result?.error]||'La función de Nira no está disponible en este sitio.');
@@ -34,6 +35,7 @@ export function trial(){
   get mode(){return mode},get enabled(){return mode!=='basic'},get speak(){return speak},
   get usage(){return {...used}},
   async configure(next,password,voice,signal){
+   if(next==='talk'){mode=next;code='';speak=voice;return}
    if(next==='basic'){mode=next;code='';speak=false;return}
    const pass=password.trim()||code;
    if(pass.length<12||pass.startsWith('gsk_'))throw Error('Escribe tu código privado de prueba de 12 caracteres o más. Nunca pegues aquí la clave de Groq.');

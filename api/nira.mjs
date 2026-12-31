@@ -1,7 +1,8 @@
 import {trialRole} from '../lib/trial-access.mjs';
 import {timingSafeEqual} from 'node:crypto';
 import {nums,kinds,faces} from '../dist/parse.mjs';
-import {moves,validatePlan} from '../dist/nira-plan.mjs';
+import {interpret} from '../dist/commands.mjs';
+import {moves,validatePlan,localPlan} from '../dist/nira-plan.mjs';
 
 const options=values=>({type:'string',enum:values});
 const step={
@@ -65,6 +66,7 @@ export async function serve(req,res,adapter){
    if(mode==='check')return send(200,{ready:true});
    const context=JSON.stringify({selected:active,last:previous});
    const result=await sdk.sonicTurn({audio:bytes,phrase:bytes?undefined:phrase,credentials,signal,schema,
+    canResolve:text=>interpret(text,active,previous).type!=='unknown'||localPlan(text,active).length>0,
     instructions:instructions+' Contexto de la pantalla: '+context});
    const text=bytes?result.text:phrase;
    const safe=validatePlan(result.steps,text,active,previous);
