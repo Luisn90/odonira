@@ -1,16 +1,45 @@
-// Keep the session explicit and stop permanently on permission, network or audio errors.
-export function speechSession({Speech,state,interim,execute,visible,monitor,level,notice,turns=false,standby=()=>false}){
+// Retry transient startup failures, never permission denials or explicit stops.
+export function speechSession({Speech,state,interim,execute,visible,monitor,level,notice,activity,directFirst=()=>false,turns=false,standby=()=>false}){
  let paused=false,running=false,recognizer=null,retry=null,failures=0;
- let track,closeMeter,watch,alternate=false,signal=false,measured=false,peakFrames=0;
+ let direct=false,track,closeMeter,watch,generation=0,transient=0,alternate=false,signal=false,measured=false,peakFrames=0;
  function arm(ms,callback){clearTimeout(watch);watch=setTimeout(callback,ms)}
+ function useTrack(){
+  const session=generation;
+  direct=false;
+  const close=monitor(rms=>{
+   if(generation!==session||standby()||!running||paused)return;
+   measured=true;level?.(rms);
+   peakFrames=rms>.009?peakFrames+1:0;
+   if(peakFrames>=5)sound()
+  },error=>{if(session===generation)stop(error)},input=>{
+   if(session===generation&&running){track=input;listen()}
+  });
+  if(session===generation)closeMeter=close;else close?.()
+ }
+ function reconnect(){
+  if(!visible())return stop();
+  if(transient>=2)return stop('No se pudo iniciar el dictado. Revisa la conexión y el permiso del micrófono.');
+  ++transient;
+  const old=recognizer;recognizer=null;
+  clearTimeout(watch);
+  try{old?.abort()}catch{}
+  // Retry with the browser's own input if the supplied track never started.
+  if(track){track=null;closeMeter?.();closeMeter=null;level?.(null)}
+  state('waiting','Reconectando el dictado…');
+  retry=setTimeout(direct&&monitor?useTrack:listen,transient*500)
+ }
  function stalled(){
   if(!running||paused||!recognizer)return;
   if(standby())return;
   if(!signal){
-   notice?.(measured?'Sin señal. Revisa el micrófono de entrada y el silencio.':'Sin dictado. Revisa el micrófono o escribe la orden.');
+   if(!measured)return;
+   notice?.('Sin señal. Revisa la entrada de audio.');
    return
   }
-  if(alternate)return stop('Hay sonido, pero el navegador no transcribe. Vuelve a intentarlo o escribe la orden.');
+  if(alternate){
+   if(track&&transient<2)return reconnect();
+   return stop('Hay sonido, pero el navegador no transcribe. Vuelve a intentarlo o escribe la orden.')
+  }
   alternate=true;
   const old=recognizer;recognizer=null;
   try{old.abort()}catch{}
@@ -30,7 +59,7 @@ export function speechSession({Speech,state,interim,execute,visible,monitor,leve
   'aborted':'El navegador interrumpió la escucha.'
  };
  function stop(error=''){
-  running=false;paused=false;clearTimeout(retry);clearTimeout(watch);closeMeter?.();closeMeter=null;track=null;level?.(null);
+  ++generation;running=false;paused=false;clearTimeout(retry);clearTimeout(watch);closeMeter?.();closeMeter=null;track=null;level?.(null);
   const active=recognizer;recognizer=null;
   try{active?.abort()}catch{}
   state(error?'error':'off',error)
@@ -49,13 +78,23 @@ export function speechSession({Speech,state,interim,execute,visible,monitor,leve
    r=new Speech();recognizer=r;r.lang=alternate?'es-ES':turns?'es-MX':'es-VE';r.continuous=standby()||!turns;r.interimResults=!standby();r.maxAlternatives=1;
    const started=Date.now(),handled=new Set();
    signal=false;peakFrames=0;
-   arm(12000,()=>{if(r===recognizer)stop('No se inició el dictado. Revisa el permiso del micrófono.')});
+   let audioStarted=false;
+   arm(15000,()=>{if(r===recognizer)reconnect()});
    r.onstart=()=>{
     if(r!==recognizer)return;
-    state('active');arm(signal?8500:6500,stalled);
+    state('active');
+    if(direct&&!audioStarted&&!signal)arm(4000,reconnect);
+    else arm(signal?8500:6500,stalled);
     if(alternate&&!signal)notice?.('Repite «pieza 24»')
    };
-   r.onsoundstart=r.onspeechstart=()=>{if(r===recognizer)sound()};
+   r.onaudiostart=()=>{
+    if(r!==recognizer)return;
+    audioStarted=true;
+    if(!signal)arm(6500,stalled);
+    if(!standby())activity?.('ready')
+   };
+   r.onsoundstart=r.onspeechstart=()=>{if(r===recognizer&&!standby()){sound();activity?.('sound')}};
+   r.onsoundend=r.onspeechend=()=>{if(r===recognizer&&!standby())activity?.('ready')};
    r.onnomatch=()=>{if(r===recognizer)notice?.('No distinguí la frase. Repite «pieza 24».')};
    r.onresult=e=>{
     if(r!==recognizer)return;
@@ -64,7 +103,8 @@ export function speechSession({Speech,state,interim,execute,visible,monitor,leve
     for(let i=e.resultIndex||0;i<e.results.length&&recognizer===r;i++){
      const result=e.results[i],text=result[0].transcript.trim();
      if(!text||handled.has(i))continue;
-     failures=0;
+     failures=0;transient=0;
+     if(!standby())activity?.(result.isFinal?'ready':'sound');
      if(!result.isFinal){if(standby())continue;signal=true;arm(8500,stalled);live+=text+' ';}
      else{
       clearTimeout(watch);signal=false;handled.add(i);
@@ -93,7 +133,9 @@ export function speechSession({Speech,state,interim,execute,visible,monitor,leve
    r.onerror=e=>{
     if(r!==recognizer)return;
     if(!standby()&&e.error==='language-not-supported'&&!alternate){signal=true;return stalled()}
+    if(e.error==='no-speech'&&direct&&!audioStarted&&!handled.size)return reconnect();
     if(e.error==='no-speech')return ended();
+    if(['network','aborted','audio-capture'].includes(e.error))return reconnect();
     stop(errors[e.error]||'No se pudo escuchar. Vuelve a intentarlo.')
    };
    r.onend=ended;
@@ -107,15 +149,11 @@ export function speechSession({Speech,state,interim,execute,visible,monitor,leve
   start(){
    if(running)return;
    if(!Speech)return stop('Este navegador no admite voz. Prueba en Chrome o escribe la orden.');
-   running=true;failures=0;alternate=false;measured=false;
+   ++generation;running=true;failures=0;transient=0;alternate=false;measured=false;
    state('starting','Solo datos ficticios · El navegador puede enviar audio a su servicio de voz.');
-   if(!monitor)return listen();
-   closeMeter=monitor(rms=>{
-    if(standby()||!running||paused)return;
-    measured=true;level?.(rms);
-    peakFrames=rms>.009?peakFrames+1:0;
-    if(peakFrames>=5)sound()
-   },stop,input=>{if(running){track=input;listen()}})
+   direct=directFirst();
+   if(direct||!monitor)return listen();
+   useTrack()
   },
   pause(){
    if(!running||paused)return;

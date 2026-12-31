@@ -22,7 +22,7 @@ Ejecuta `node verify.mjs` para verificar el encuadre de las 32 piezas y las regi
 
 Usa únicamente datos ficticios. La aplicación conserva los registros en el almacenamiento local del navegador. Este prototipo carece de autenticación clínica y de sincronización entre dispositivos.
 
-El dictado requiere un navegador compatible y permiso de micrófono. El navegador puede enviar audio a su servicio de reconocimiento de voz. La aplicación no almacena grabaciones. El micrófono se apaga al ocultar la pestaña, cambiar de paciente o abrir la revisión final.
+El dictado requiere un navegador compatible y permiso de micrófono. El navegador puede enviar audio a su servicio de reconocimiento de voz. La aplicación no almacena grabaciones. El micrófono se suspende al ocultar la pestaña o abrir una ventana de revisión y se reanuda al volver. Se conserva la pausa verbal. Apagar el micrófono o finalizar la consulta detiene la escucha. Prueba el inicio sin clic con `node test/handsfree.mjs` (micrófono simulado).
 
 Al abrir la consulta se solicita el permiso de micrófono y se inicia el dictado continuo. Cuando veas «Nira · Escuchando», prueba «Pieza 11, selecciona mesial y anota caries». Espera la propuesta antes de confirmar.
 
