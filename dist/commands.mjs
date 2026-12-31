@@ -28,7 +28,7 @@ function surfaceCommand(text,current){
  return {type:'surface',id:id||null,surfaces,checked:!['quita','desmarca','deselecciona'].includes(action)}
 }
 export function interpret(raw,selected=null,last=null){
- const phrase=raw.trim().replace(/^(?:oye\s+)?(?:nira|moli|molly|moly|odonira)\b[\s,.:!?]*/i,'')
+ const phrase=raw.trim().replace(/^hola[, ]+(?=nira\b)/i,'').replace(/^(?:oye\s+)?(?:nira|moli|molly|moly|odonira)\b[\s,.:!?]*/i,'')
   .replace(/^(?:por favor|porfa)[, ]+/i,'').replace(/[, ]+(?:por favor|porfa)[.!?]*$/i,'').trim();
  const s=clean(phrase);
  const surface=surfaceCommand(s,selected);
@@ -57,8 +57,8 @@ export function interpret(raw,selected=null,last=null){
  if(/^(arcada|dientes vecinos|piezas vecinas|mostrar arcada|quitar aislamiento)$/.test(nav))return {type:'isolate',value:false};
  if(/^(?:restablece(?:r)?|reinicia(?:r)?|centra(?:r|lo|la)?|resetea)(?: (?:la )?(?:vista|camara|pieza|posicion|modelo))?$/.test(s))return {type:'reset'};
  if(/^(vista frontal|de frente|frontal)$/.test(nav))return {type:'front'};
- if(/^(acerca(?:r|lo|la|te)?|amplia(?:r|lo|la)?|mas cerca|mas zoom|haz zoom|aumenta el zoom|zoom mas)(?: (?:un poco|mas|la pieza|el diente))?$/.test(s))return {type:'zoom',step:1};
- if(/^(aleja(?:r|lo|la|te)?|reduce el zoom|mas lejos|menos zoom|zoom menos)(?: (?:un poco|mas|la pieza|el diente))?$/.test(s))return {type:'zoom',step:-1};
+ if(/^(acerca(?:r|lo|la|te)?|amplia(?:r|lo|la)?|mas cerca|mas zoom|haz zoom|aumenta el zoom|zoom mas)(?: (?:un poco|mas|la pieza|el diente|el modelo))?$/.test(s))return {type:'zoom',step:1};
+ if(/^(aleja(?:r|lo|la|te)?|reduce el zoom|mas lejos|menos zoom|zoom menos)(?: (?:un poco|mas|la pieza|el diente|el modelo))?$/.test(s))return {type:'zoom',step:-1};
  const motion=s.match(/^(?:(?:gira(?:r|lo|la)?|rota(?:r|lo|la)?|mueve(?:lo|la)?|mover|inclina(?:lo|la)?|desplaza(?:lo|la)?|mas)(?: (?:el modelo|la vista|la camara|la pieza|el diente))? )?(?:(un poco|mas) )?(?:(?:a|para|hacia) )?(?:la )?(derecha|izquierda|arriba|abajo)(?: (?:un poco|mas))?$/);
  if(motion)return {type:'turn',direction:motion[2],small:s.includes('un poco')};
  if(/^(notas|notas clinicas|mis notas|registros de notas)$/.test(nav))return {type:'tab',tab:1};

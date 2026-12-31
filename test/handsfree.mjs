@@ -34,3 +34,11 @@ hands.disable();visibility(true);visibility(false);assert.ok(!speech.running);
 hands.enable();current.onerror({error:'not-allowed'});visibility(true);visibility(false);
 assert.ok(!speech.running);
 console.log('OK · entrada sin clic, orden 11, regreso, pausa, recuperación, ventanas, apagado y permiso denegado')
+hands.enable();
+modal=true;hands.suspend();hands.finish();modal=false;
+hands.enter();visibility(true);visibility(false);
+assert.equal(speech.running,false);
+hands.newVisit();assert.ok(speech.running);
+hands.disable();hands.finish();hands.newVisit();
+assert.equal(speech.running,false);
+console.log('OK · la próxima ficha recupera la escucha salvo apagado explícito')

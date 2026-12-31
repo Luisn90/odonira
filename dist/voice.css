@@ -65,5 +65,5 @@
 #voice.quiet #equalizer b{display:none}
 #voice.quiet #equalizer::before{content:"";width:5px;height:13px;border-inline:3px solid #b27821;margin:0 6px}
 body:has(#voice.quiet) :is(#detailMic,#voiceToggle){animation:none;background:#92631f}
-#voice.has-sound #equalizer{--volume:1}
+#voice[data-engine=browser].has-sound #equalizer{--volume:1}
 #voice.has-sound #micText{color:#14765d}

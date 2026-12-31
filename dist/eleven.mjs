@@ -1,3 +1,4 @@
+import {localPlan} from './nira-plan.mjs';
 import {interpret} from './commands.mjs';
 import {norm} from './parse.mjs';
 
@@ -31,18 +32,54 @@ export async function pairedAgent({hash,search,pathname},storage){
 }
 
 const allowed=new Set(['focus','surface','turn','front','zoom','view','reset','isolate','back','tab','help','closeHelp']);
+export const prohibited=/\b(no|nunca|sin|borra|elimina|confirma|confirmar|guarda|deshaz|descarta|niega|posible|quizas)\b/;
 export function safeCommand(raw,current){
- if(typeof raw!=='string'||raw.length>180||/\b(no|sin|borra|elimina|confirma|guarda|deshaz)\b/.test(norm(raw)))return null;
+ if(typeof raw!=='string'||raw.length>240||prohibited.test(norm(raw)))return null;
  const cmd=interpret(raw,current);
  if(allowed.has(cmd.type))return cmd;
  if(cmd.type==='add'&&cmd.entry.id&&cmd.entry.kind&&!cmd.entry.note)return cmd;
+ // Only dispatch compound instructions that our local parser validated in full.
+ if(cmd.type==='unknown'&&localPlan(raw,current).length)return cmd;
  return null
 }
 
-export function elevenSession({agentId,state,display,control,transcript,level,load=()=>import('./eleven-sdk.mjs')}){
+// The same utterance may arrive twice: once as user_transcript and again as
+// control_odonira. Reuse the local result for the agent, not the side effect.
+// A fresh transcript starts a new turn even for two identical zoom requests.
+export function voiceTurns({transcript,control,now=Date.now}){
+ const seen=new Set();
+ let turn=null;
+ return {
+  user(text,eventId){
+   if(eventId!=null){
+    if(seen.has(eventId))return;
+    seen.add(eventId)
+   }
+   turn={time:now(),result:transcript(text)}
+  },
+  tool(raw){
+   if(turn&&now()-turn.time<10000&&turn.result)return turn.result;
+   return control(raw)
+  }
+ }
+}
+
+// Inspect samples already handed to the WebSocket, without a second microphone
+// or recording. vad_score is optional and may never arrive for a working agent.
+export function pcmLevel(chunk){
+ const data=atob(chunk);
+ let sum=0,count=0;
+ for(let i=0;i+1<data.length;i+=4){
+  const value=(data.charCodeAt(i)|data.charCodeAt(i+1)<<8)<<16>>16;
+  sum+=value*value;count++
+ }
+ return count?Math.sqrt(sum/count)/32768:0
+}
+
+export function elevenSession({agentId,state,display,control,transcript,level,activity,load=()=>import('./eleven-sdk.mjs')}){
  let generation=0,active=false,session,timer,watch,deadline=0;
  function stop(message){
-  generation++;active=false;clearTimeout(timer);clearTimeout(watch);watch=null;level?.(null);
+  generation++;active=false;clearTimeout(timer);clearInterval(watch);level?.(null);
   const old=session;session=null;
   if(old)void old.endSession().catch(()=>{});
   state(message?'error':'off',message)
@@ -50,41 +87,90 @@ export function elevenSession({agentId,state,display,control,transcript,level,lo
  async function start(){
   if(active)return;
   const id=++generation;
-  active=true;state('starting','Conectando con ElevenLabs…');
+  active=true;state('starting','Permite el micrófono · Solo datos ficticios');
   const current=()=>id===generation;
-  const fail=()=>{if(current())stop('No se pudo conectar con ElevenLabs. Revisa el agente público, el micrófono y los minutos disponibles.')};
-  timer=setTimeout(fail,20000);
+  const fail=(reason,context)=>{
+   if(!current())return;
+   const code=[reason?.name,reason?.message||reason,reason?.closeReason,context?.code].join(' ');
+   if(/NotAllowedError|Permission denied/i.test(code))return stop('Permite el micrófono en Chrome y vuelve a intentarlo.');
+   if(/NotFoundError|NotReadableError|TrackStartError/i.test(code))return stop('No se pudo abrir el micrófono. Revisa la entrada de audio de Chrome.');
+   if(/authentication|unauthorized|allowlist|401|403/i.test(code))return stop('ElevenLabs denegó el acceso. Revisa la publicación y el dominio del agente.');
+   if(/quota|credit|limit|429/i.test(code))return stop('ElevenLabs rechazó la sesión por un límite de uso. Revisa la cuota.');
+   if(context?.clientToolName)return display('Nira recibió la orden pero no pudo ejecutarla. Revisa la ficha.');
+   stop('No se pudo mantener la conexión de voz con ElevenLabs. Revisa la red y vuelve a intentarlo.')
+  };
+  timer=setTimeout(()=>{if(current())stop('No se inició el audio en 20 s. Comprueba el permiso y pulsa el micrófono para reintentar.')},20000);
+  const turns=voiceTurns({control,transcript});
+  let connectedAt=0,lastPacket=0,lastSound=0,firstSound=0,frames=0;
+  let speaking=false,pcm=true,phase='',notice=false,answered=false;
+  const early=[];
+  const show=next=>{if(phase!==next){phase=next;activity?.(next)}};
+  function received(){firstSound=0;frames=0;answered=true;notice=false}
+  function deliver({role,source,message,event_id}){
+   if(!current())return;
+   if((role||source)==='user'){
+    received();turns.user(message,event_id)
+   }else display(message)
+  }
+  function monitor(){
+   if(!current()||!session)return;
+   const now=Date.now();
+   if(now-(lastPacket||connectedAt)>5500)return stop('El micrófono dejó de enviar audio. Pulsa el micrófono para reconectar.');
+   if(!lastPacket)return;
+   show(speaking?'speaking':now-lastSound<420?'input':'ready');
+   if(speaking||notice)return;
+   if(!lastSound&&!answered&&now-connectedAt>9000){
+    notice=true;
+    display('El micrófono envía silencio. Revisa qué entrada de audio usa Chrome.')
+   }else if(firstSound&&now-firstSound>6500&&(now-lastSound>700||now-firstSound>11000)){
+    notice=true;
+    display('Se envió audio, pero no llegó la transcripción. Repite «pieza once».')
+   }
+  }
   try{
    const {Conversation}=await load();
    if(!current())return;
    const call=await Conversation.startSession({
-    agentId,connectionType:'webrtc',
-    onVadScore({vadScore}){
-     if(!current()||!session)return;
-     level?.(vadScore);
-     if(vadScore>.55){clearTimeout(watch);watch=setTimeout(()=>{
-      if(current())display('ElevenLabs detectó voz sin devolver texto. Repite «pieza once».')
-     },8000)}
+    agentId,connectionType:'websocket',inputChunkDurationMs:50,
+    onConversationMetadata(meta){pcm=!meta.user_input_audio_format||meta.user_input_audio_format.startsWith('pcm_')},
+    onOutgoingEvent(event){
+     if(!current()||!event.user_audio_chunk)return;
+     const rms=pcm?pcmLevel(event.user_audio_chunk):(session?.getInputVolume?.()||0)/5;
+     lastPacket=Date.now();level?.(rms);
+     frames=rms>.007?frames+1:0;
+     if(frames>=2){
+      if(notice&&lastPacket-lastSound>700){notice=false;firstSound=0}
+      lastSound=lastPacket;
+      if(!firstSound)firstSound=lastPacket
+     }
     },
-    clientTools:{control_odonira:async args=>current()&&session?control(args?.orden):'Sesión inactiva'},
-    onMessage({role,source,message}){
-     if(!current()||!session||!message)return;
-     if((role||source)==='user'){clearTimeout(watch);watch=null;transcript(message)}
-     else display(message)
+    onModeChange({mode}){if(current())speaking=mode==='speaking'},
+    clientTools:{control_odonira:async args=>{
+     if(!current())return 'Sesión inactiva';
+     received();
+     return turns.tool(args?.orden)
+    }},
+    onUnhandledClientToolCall(){if(current())display('La herramienta debe llamarse control_odonira.')},
+    onMessage(event){
+     if(!current()||!event.message)return;
+     if(!session){early.push(event);return}
+     deliver(event)
     },
-    onDisconnect(){if(current())stop('Conversación de ElevenLabs finalizada.')},
+    onDisconnect(info){
+     if(!current())return;
+     if(info?.reason==='error')fail(info);
+     else stop('Conversación finalizada. Pulsa el micrófono para volver a iniciar.')
+    },
     onError:fail
    });
    if(!current()){await call.endSession();return}
-   session=call;clearTimeout(timer);state('active');
-   if(deadline<=Date.now())deadline=Date.now()+120000;
-   timer=setTimeout(()=>stop('Fin de la prueba de 2 minutos.'),deadline-Date.now())
-  }catch(e){
-   if(current()&&e?.name==='NotAllowedError')stop('Permite el micrófono en Chrome y vuelve a intentarlo.');
-   else if(current()&&/authentication enabled|401|403/i.test(e?.message))stop('ElevenLabs denegó el acceso. Revisa si Nira es pública y permite odonira.vercel.app.');
-   else if(current()&&/fetch conversation token/i.test(e?.message))stop('ElevenLabs no abrió la sesión. Revisa la conexión y la publicación de Nira.');
-   else fail()
-  }
+   session=call;clearTimeout(timer);connectedAt=Date.now();
+   state('active');show('opening');
+   watch=setInterval(monitor,150);
+   if(deadline<=connectedAt)deadline=connectedAt+120000;
+   timer=setTimeout(()=>stop('Fin de la prueba de 2 minutos. Pulsa el micrófono para otra sesión.'),deadline-connectedAt);
+   for(const event of early.splice(0))deliver(event)
+  }catch(e){fail(e)}
  }
  return {get running(){return active},start,stop}
 }

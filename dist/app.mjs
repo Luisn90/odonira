@@ -1,5 +1,5 @@
-import {pairedAgent,elevenSession,safeCommand} from './eleven.mjs?v=voice3';
-import {handsFree} from './handsfree.mjs';
+import {pairedAgent,elevenSession,safeCommand,prohibited} from './eleven.mjs?v=voice4';
+import {handsFree} from './handsfree.mjs?v=4';
 import {voiceGate} from './voice-gate.mjs';
 import {monitorInput} from './input-meter.mjs';
 import {dialogue} from './dialogue.mjs';
@@ -11,7 +11,7 @@ import {interpret} from './commands.mjs';
 import {speechSession} from './speech.mjs';
 import {turn,zoom,camera,interact,updateChart,reset,examine,returnToChart,surfacePreview} from './viewer.mjs';
 import {render} from './model.mjs';
-import {parse,kinds,noteNames,nums,faces,validFaces} from './parse.mjs';
+import {parse,kinds,noteNames,nums,faces,validFaces,norm} from './parse.mjs';
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const paths={
  steth:'M5 3H3v5a6 6 0 0 0 12 0V3h-2M9 14v1a6 6 0 0 0 12 0v-3M18.5 9.5a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0M6 2v2m6-2v2',
@@ -191,7 +191,7 @@ function patients(){
  },'Crear ficha')
 }
 function choose(index){
- db.active=index;tab=0;dismissModal();reset();refresh()
+ db.active=index;tab=0;dismissModal();reset();refresh();hands.newVisit()
 }
 $('#patients').onclick=patients;
 
@@ -205,7 +205,7 @@ $('#finish').onclick=()=>{
  for(let e of [...draft()].reverse())if(e.id)marks[e.id]=kinds.indexOf(e.kind);
  p.visits.unshift({entries:p.draft,bg:[...p.bg],date:new Date().toLocaleString('es-VE'),marks});p.draft=[];tab=0;refresh();
  if(!canSave){p.draft=p.visits.shift().entries;list();request();return}
- stopVoice();dismissModal();toast('Consulta guardada en el historial de '+p.name)
+ hands.finish();dismissModal();toast('Consulta guardada en el historial de '+p.name)
  },'Confirmar y cerrar');
  if(unresolved)$('#resolve').onclick=()=>{dismissModal();tab=1;list()}
 };
@@ -277,31 +277,65 @@ const agentId=await pairedAgent(location,pairingStore).catch(()=>null);
 window.addEventListener('hashchange',()=>{
  if(location.hash!==initialHash&&[location.hash,initialHash].some(h=>h.startsWith('#nira=')))location.reload()
 });
+function runNiraCommand(raw,cmd){
+ if(!visible()||gate.quiet)return 'Escucha suspendida.';
+ if(dirty||query){
+  report('Termina la edición antes de cambiar la ficha.');
+  return heard.textContent
+ }
+ if(pending)return pending.prompt;
+ if(!cmd){
+  report('No entendí la orden. Di «Muéstrame la pieza once».');
+  return 'Orden no ejecutada. Pide aclaración.'
+ }
+ if(cmd.type==='add'||cmd.type==='unknown'){
+  // Propose only. The agent cannot confirm its own clinical changes.
+  return route(raw,null,false,cmd).then(()=>pending?.prompt||heard.textContent)
+ }
+ executeCommand(raw,cmd);
+ return heard.textContent
+}
+bar.dataset.engine=agentId?'eleven':'browser';
 const eleven=elevenSession({
- agentId,state:setVoice,
- level(score){
-  meterLevel(score===null?null:score/22);
-  if(score!==null)$('#micText').textContent=score>.55?'ElevenLabs · Voz detectada':'Nira · ElevenLabs'
+ agentId,state:setVoice,level:meterLevel,
+ activity(phase){
+  if(gate.quiet||!visible())return;
+  bar.classList.toggle('has-sound',phase==='input');
+  $('#micText').textContent='Nira · ElevenLabs · '+({opening:'Abriendo micrófono',ready:'Escuchando',input:'Enviando audio',speaking:'Hablando'})[phase]
  },
- display(text){if(!pending&&visible()&&!gate.quiet)report(text.slice(0,140))},
+ display(text){if(!pending&&visible()&&!gate.quiet)report(text.slice(0,160))},
  transcript(text){
-  if(!visible()||gate.quiet)return;
-  const raw=text.replace(/[¿?¡!.,]/g,'').trim();
-  const cmd=interpret(raw,inspecting()?selection:null);
-  if(cmd.type==='stop'||/^(silencio nira|nira silencio|pausa nira|nira pausa)$/i.test(raw))return route(raw);
-  if(pending&&/^(confirmar|confirmo|cancelar|cancela|no)$/i.test(raw)){
-   executeCommand(raw,cmd);return
+  if(!visible()||gate.quiet)return 'Escucha suspendida.';
+  const raw=text.replace(/[¿?¡!]/g,'').trim();
+  const current=inspecting()?selection:null;
+  const cmd=interpret(raw,current,previousEntry);
+  const words=norm(raw).replace(/[.,;:]/g,' ').replace(/\s+/g,' ').trim();
+  if(cmd.type==='stop'||/^(?:oye )?(?:silencio nira|nira silencio|pausa nira|nira pausa)(?: por favor)?$/.test(words)){
+   void route(raw);
+   return 'Escucha detenida.'
   }
-  if(!pending)report('Oí «'+text.slice(0,110)+'»')
+  if(pending){
+   if(cmd.type==='cancel'||/^(?:nira )?(?:confirmar|confirmo|confirma|si confirmo)$/.test(words)){
+    executeCommand(raw,cmd.type==='cancel'?cmd:{type:'confirm'});return heard.textContent
+   }
+   report(pending.prompt);return pending.prompt
+  }
+  if(['confirm','cancel'].includes(cmd.type)){
+   report('No hay una propuesta pendiente.');return heard.textContent
+  }
+  if(prohibited.test(words)){
+   report('Sin cambios. Repite la orden si quieres modificar la ficha.');
+   return 'No ejecutes cambios en este turno.'
+  }
+  const action=safeCommand(raw,current);
+  if(action)return runNiraCommand(raw,action);
+  report('Oí «'+text.slice(0,110)+'»');
+  // Conversation and less literal phrasing can still be handled by the agent.
+  return null
  },
- async control(raw){
-  if(!visible()||gate.quiet||dirty||query)return 'Acción bloqueada. Revisa la ficha.';
-  if(pending)return 'Hay una propuesta pendiente. Espera a que el profesional diga confirmar o cancelar.';
+ control(raw){
   const cmd=safeCommand(raw,inspecting()?selection:null);
-  if(!cmd)return 'Orden no ejecutada. Pide aclaración.';
-  if(cmd.type==='add')await route(raw,null,false,cmd);
-  else executeCommand(raw,cmd);
-  return pending?.prompt||heard.textContent
+  return runNiraCommand(raw,cmd)
  }
 });
 const speech={
@@ -464,7 +498,7 @@ function report(text){
  bar.classList.remove('hearing');
  heard.textContent=text;
  clearTimeout(feedbackTimer);
- if(speech.running&&!query)feedbackTimer=setTimeout(()=>{
+ if(!agentId&&speech.running&&!query)feedbackTimer=setTimeout(()=>{
   if(!query&&bar.dataset.mode==='active'&&!pending&&!bar.classList.contains('hearing'))heard.textContent='Di «Silencio, Nira» para pausar'
  },6500);
  if(bar.inert)toast(text)
@@ -483,7 +517,7 @@ function setVoice(mode,message){
  bar.dataset.mode=mode;bar.classList.remove('has-sound');
  bar.classList.remove('hearing');
  $('#commandForm').hidden=!writing;
- $('#micText').textContent=({active:agentId?'Nira · ElevenLabs':'Nira · Dictado del navegador',starting:agentId?'Nira · Conectando a ElevenLabs':'Activando micrófono…',waiting:'Reconectando',error:agentId?'Nira · ElevenLabs sin conexión':'Nira · Dictado del navegador'})[mode]||'';
+ $('#micText').textContent=({active:agentId?'Nira · ElevenLabs':'Nira · Dictado del navegador',starting:agentId?'Nira · Conectando a ElevenLabs':'Activando micrófono…',waiting:'Reconectando',error:agentId?'Nira · ElevenLabs':'Nira · Dictado del navegador'})[mode]||'';
  if(gate.quiet){
   $('#micText').textContent='Nira · En pausa';
   heard.textContent='Micrófono activo · Di «Escucha, Nira»';
@@ -493,7 +527,7 @@ function setVoice(mode,message){
  else if(mode==='active'){
   heard.textContent='Di «Pieza 11, selecciona mesial y anota caries».';
   clearTimeout(feedbackTimer);
-  feedbackTimer=setTimeout(()=>{if(!query&&!pending&&!bar.classList.contains('hearing'))heard.textContent='Di «Silencio, Nira» para pausar'},4700)
+  if(!agentId)feedbackTimer=setTimeout(()=>{if(!query&&!pending&&!bar.classList.contains('hearing'))heard.textContent='Di «Silencio, Nira» para pausar'},4700)
  }else heard.textContent=message||'';
  $('#stopVoice').innerHTML=icon(listening?'stop':'close');
  $('#stopVoice').setAttribute('aria-label',listening?'Detener escucha':'Cerrar control');

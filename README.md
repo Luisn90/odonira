@@ -6,17 +6,27 @@ Prototipo de consulta odontológica en español. Incluye un odontograma 3D de 32
 
 ## Inicio local
 
-Con Python 3, ejecuta desde la raíz del proyecto
+Con Node.js 24 y Python 3, ejecuta desde la raíz del proyecto
 
 ```sh
+npm ci
+npm run build
 python -m http.server 8000 --bind 127.0.0.1 --directory dist
 ```
 
-Abre [la consulta local](http://127.0.0.1:8000/). El código fuente y todos los recursos estáticos están en `dist/`. Para alojarlo, sirve esa carpeta por HTTPS. No requiere compilación.
+Abre [la consulta local](http://127.0.0.1:8000/). El código fuente y todos los recursos estáticos están en `dist/`. Para alojarlo, sirve esa carpeta por HTTPS. El paso de compilación genera el módulo web de ElevenLabs y comprueba su acceso a la API de micrófono.
 
 ## Pruebas
 
 Ejecuta `node verify.mjs` para verificar el encuadre de las 32 piezas y las regiones seleccionables del modelo. Ejecuta `node verify-voice.mjs` para probar las órdenes en español y una sesión de reconocimiento simulada.
+
+## Voz de Nira con ElevenLabs
+
+El enlace de prueba `/voz/<agent_id>` vincula un navegador al agente de demostración. Desde la portada se reutiliza el identificador comprobado. No publiques credenciales. La verificación del identificador evita cambiar el agente desde un enlace ajeno, pero no protege el saldo de un agente público. El SDK transmite audio por WebSocket y cada sesión de prueba tiene un límite local de dos minutos. Usa solo datos ficticios. El dictado del navegador se usa en dispositivos sin vincular y para detectar la frase de reactivación durante la pausa.
+
+La barra mide los paquetes de audio salientes, incluso cuando el agente no envía eventos de actividad de voz. Las transcripciones de órdenes reconocibles se aplican localmente y la herramienta `control_odonira` recibe el resultado de ese turno. El parámetro de la herramienta es `orden`, de tipo texto. Un hallazgo solo se añade al borrador si el usuario confirma la propuesta.
+
+Ejecuta `node test/eleven.mjs`, `node test/voice-stream.mjs` y `node test/handsfree.mjs`. Para la prueba completa instala Playwright para Python con Chromium y ejecuta `python test/voice-browser.py` con `ODONIRA_AGENT` definido en el entorno de pruebas. Usa el ID del agente de prueba, sin la ruta. El navegador recibe audio sintético y Playwright intercepta todas las conexiones de la prueba sin llamar al agente real.
 
 ## Datos y voz
 
@@ -24,7 +34,7 @@ Usa únicamente datos ficticios. La aplicación conserva los registros en el alm
 
 El dictado requiere un navegador compatible y permiso de micrófono. El navegador puede enviar audio a su servicio de reconocimiento de voz. La aplicación no almacena grabaciones. El micrófono se suspende al ocultar la pestaña o abrir una ventana de revisión y se reanuda al volver. Se conserva la pausa verbal. Apagar el micrófono o finalizar la consulta detiene la escucha. Prueba el inicio sin clic con `node test/handsfree.mjs` (micrófono simulado).
 
-Al abrir la consulta se solicita el permiso de micrófono y se inicia el dictado continuo. Cuando veas «Nira · Escuchando», prueba «Pieza 11, selecciona mesial y anota caries». Espera la propuesta antes de confirmar.
+Al abrir la consulta se solicita el permiso de micrófono y se inicia el dictado continuo. Cuando se active la escucha, prueba «Pieza 11, selecciona mesial y anota caries». Espera la propuesta antes de confirmar.
 
 - «Muéstrame la pieza 24», «Aísla la pieza», «Gira a la derecha», «Acércate» y «Vista completa» controlan el modelo.
 - «Anota caries oclusal» usa la pieza abierta. También puedes decir «Pieza 24, caries oclusal» desde la vista general.
@@ -40,7 +50,7 @@ Solo para una demo con datos ficticios y una organización Groq Free. El servido
 
 1. En [Groq Console](https://console.groq.com/keys), comprueba que la organización esté en el plan Free y crea una clave exclusiva de prueba para Odonira.
 2. En el proyecto de Vercel guarda dos variables sensibles de Production. Usa `GROQ_API_KEY` para la clave de Groq y `ODONIRA_TEST_CODE` para un código privado distinto, largo y aleatorio de 12 a 128 caracteres. No publiques los valores. Vuelve a desplegar después de cualquier cambio.
-Estas pruebas son internas. La consulta pública inicia la voz del navegador y no ofrece configuración de proveedores ni solicita claves.
+Estas pruebas son internas. La consulta sin vincular inicia la voz del navegador y no ofrece configuración de proveedores ni solicita claves.
 
 El modo híbrido usa la transcripción del navegador. Whisper envía a Groq fragmentos de audio tras las pausas, incluso si se trata de una conversación cercana. Haz una pausa antes de 12 segundos y espera la respuesta antes de la siguiente orden. Usa «Apaga el micrófono» o el botón de parada al terminar.
 
