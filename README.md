@@ -24,7 +24,7 @@ Usa únicamente datos ficticios. La aplicación conserva los registros en el alm
 
 El dictado requiere un navegador compatible y permiso de micrófono. El navegador puede enviar audio a su servicio de reconocimiento de voz. La aplicación no almacena grabaciones. El micrófono se apaga al ocultar la pestaña, cambiar de paciente o abrir la revisión final.
 
-Al abrir la consulta se solicita el permiso de micrófono y se inicia el dictado continuo. Cuando veas «Voz continua», prueba «Pieza 11, selecciona mesial y anota caries». Espera la propuesta antes de confirmar.
+Al abrir la consulta se solicita el permiso de micrófono y se inicia el dictado continuo. Cuando veas «Nira · Escuchando», prueba «Pieza 11, selecciona mesial y anota caries». Espera la propuesta antes de confirmar.
 
 - «Muéstrame la pieza 24», «Aísla la pieza», «Gira a la derecha», «Acércate» y «Vista completa» controlan el modelo.
 - «Anota caries oclusal» usa la pieza abierta. También puedes decir «Pieza 24, caries oclusal» desde la vista general.
@@ -40,8 +40,7 @@ Solo para una demo con datos ficticios y una organización Groq Free. El servido
 
 1. En [Groq Console](https://console.groq.com/keys), comprueba que la organización esté en el plan Free y crea una clave exclusiva de prueba para Odonira.
 2. En el proyecto de Vercel guarda dos variables sensibles de Production. Usa `GROQ_API_KEY` para la clave de Groq y `ODONIRA_TEST_CODE` para un código privado distinto, largo y aleatorio de 12 a 128 caracteres. No publiques los valores. Vuelve a desplegar después de cualquier cambio.
-3. Abre el menú del paciente y selecciona **Nira · IA**. Elige un modo, escribe únicamente el código privado de prueba, marca la casilla y pulsa **Aplicar**. La comprobación inicial revisa la configuración y el código. La primera petición al proveedor comprueba la clave de Groq. Al recargar se olvida el código y se recupera el modo básico.
-4. Pulsa «Aplicar y escuchar» y acepta el permiso si se solicita. Di «¿Me puedes mostrar la 24, girarla a la derecha y registrar caries oclusal?». Revisa la propuesta y di «Confirmar» o «Cancelar» en 15 segundos. También puedes usar «Escribir una orden» para probar la interpretación sin audio.
+Estas pruebas son internas. La consulta pública inicia la voz del navegador y no ofrece configuración de proveedores ni solicita claves.
 
 El modo híbrido usa la transcripción del navegador. Whisper envía a Groq fragmentos de audio tras las pausas, incluso si se trata de una conversación cercana. Haz una pausa antes de 12 segundos y espera la respuesta antes de la siguiente orden. Usa «Apaga el micrófono» o el botón de parada al terminar.
 
@@ -71,7 +70,7 @@ Solo si has confirmado la cobertura de los créditos y aceptas el consumo, ejecu
 2. Registra el proveedor OIDC de IAM con emisor `https://oidc.vercel.com/luisn90s-projects` y audiencia `https://vercel.com/luisn90s-projects`. Sigue la [guía de Vercel para AWS](https://vercel.com/docs/oidc/aws).
 3. El rol `OdoniraSonic` debe permitir solo `sts:AssumeRoleWithWebIdentity` desde ese proveedor y exigir coincidencia exacta de la audiencia y del sujeto `owner:luisn90s-projects:project:odonira:environment:production`. Concede únicamente `bedrock:InvokeModel` para `arn:aws:bedrock:us-east-1::foundation-model/amazon.nova-2-sonic-v1:0`. No uses claves de acceso permanentes.
 4. En Vercel Production, configura `ODONIRA_AWS_ROLE` con el ARN del rol y `ODONIRA_TEST_CODE` con un código aleatorio privado de 12 a 128 caracteres. Vuelve a desplegar. No se requiere la clave de Groq.
-5. En el menú del paciente abre **Nira · IA**, elige **Amazon · Nova 2 Sonic** y escribe el código privado. Aplicar comprueba la conexión al rol mediante STS sin invocar el modelo. Al pulsar «Aplicar y escuchar», cada fragmento de voz enviado consume cuota de AWS, incluso si es una orden básica. Espera la respuesta antes de dictar la siguiente orden.
+5. Para una prueba del servidor, sigue el procedimiento de CloudShell descrito arriba. La interfaz pública no invoca Bedrock.
 
 El límite por página y por instancia no es un límite de gasto. Desactiva el acceso retirando el permiso del rol y las variables de producción y vuelve a desplegar.
 
@@ -81,9 +80,9 @@ Existe una invitación privada de prueba que vence el 1 de enero de 2027 a las 0
 
 ### Voz continua
 
-En «Nira · IA», elige «Voz continua · Sin código» para usar el dictado del navegador y respuestas guiadas sin enviar solicitudes a Amazon. El navegador puede usar su servicio de reconocimiento de voz. «Voz continua + Amazon» añade interpretación por texto para las órdenes no resueltas y requiere el código de prueba. En equipos sin reconocimiento de voz del navegador, usa «Amazon · Nova 2 Sonic · Audio por frases».
+La consulta arranca directamente con el dictado continuo del navegador. La primera vez puede solicitar permiso para acceder al micrófono. Si el dictado no está disponible, se puede escribir una orden. El navegador puede enviar audio a su proveedor de reconocimiento. Usa únicamente datos ficticios.
 
-Con «Responder en voz alta», Nira usa la síntesis de voz del dispositivo, que puede recurrir a un servicio externo si no hay voz local en español. La escucha se pausa mientras habla. Espera a que aparezca «Voz continua» o «Escuchando». Prueba «Anota caries oclusal», «La 24», «Perdón, era la 25», «Sí» y «¿Qué anotaste?». Solo consulta el borrador activo y descarta el contexto de la conversación al detener el micrófono. Ejecuta `node test/dialogue.mjs` para comprobar los turnos y la pausa con un reconocedor simulado.
+Nira usa la síntesis de voz del dispositivo, que puede recurrir a un servicio externo si no hay voz local en español. La escucha se pausa mientras habla. Espera a que aparezca «Nira · Escuchando». Prueba «Anota caries oclusal», «La 24», «Perdón, era la 25», «Sí» y «¿Qué anotaste?». Solo consulta el borrador activo y descarta el contexto de la conversación al detener el micrófono. Ejecuta `node test/dialogue.mjs` para comprobar los turnos y la pausa con un reconocedor simulado.
 
 ### Pausa manos libres
 

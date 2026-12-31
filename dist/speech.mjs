@@ -7,10 +7,10 @@ export function speechSession({Speech,state,interim,execute,visible,monitor,leve
   if(!running||paused||!recognizer)return;
   if(standby())return;
   if(!signal){
-   notice?.(measured?'Sin señal. Revisa el micrófono de entrada y el silencio.':'Sin dictado. Revisa la entrada de audio o usa Amazon.');
+   notice?.(measured?'Sin señal. Revisa el micrófono de entrada y el silencio.':'Sin dictado. Revisa el micrófono o escribe la orden.');
    return
   }
-  if(alternate)return stop('Hay sonido, pero el navegador no transcribe. Prueba Audio Amazon.');
+  if(alternate)return stop('Hay sonido, pero el navegador no transcribe. Vuelve a intentarlo o escribe la orden.');
   alternate=true;
   const old=recognizer;recognizer=null;
   try{old.abort()}catch{}

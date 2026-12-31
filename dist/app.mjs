@@ -43,9 +43,12 @@ function save(){
  $('#saved').innerHTML=icon('cloud')+(canSave?'Guardado local':'Sin guardar');
  if(!canSave)toast('No hay almacenamiento disponible. Los cambios son temporales.')
 }
+let resumeOnPatient=false;
 function modal(title,html,submit,label='Guardar'){
- if(dialog.open)cancelSettings();
- if(!dialog.classList.contains('editor'))stopVoice();
+ if(!dialog.classList.contains('editor')){
+  if(!dialog.open)resumeOnPatient=speech.running&&!gate.quiet;
+  stopVoice()
+ }
  dirty=false;clearPending();
  dialog.innerHTML='<form><div class="line"><h2>'+esc(title)+'</h2><button type="button" aria-label="Cerrar" class="icon" id="close">'+icon('close')+'</button></div>'+html+(submit?'<div class="actions"><button type="button" class="secondary" id="cancel">Cancelar</button><button class="primary">'+label+'</button></div>':'')+'</form>';
  $('#close').onclick=()=>dismissModal();if($('#cancel'))$('#cancel').onclick=()=>dismissModal();
@@ -63,7 +66,6 @@ dialog.onclick=e=>{
 };
 dialog.oncancel=e=>{e.preventDefault();dismissModal()};
 function dismissModal(){
- cancelSettings();
  if(!dialog.open||dialog.classList.contains('leaving'))return;
  if(dialog.classList.contains('editor'))returnToChart();
  if(reduced.matches){dialog.close();return}
@@ -183,7 +185,9 @@ function patients(){
  },'Crear ficha')
 }
 function choose(index){
- stopVoice();db.active=index;tab=0;dismissModal();reset();refresh()
+ const resume=resumeOnPatient;
+ stopVoice();db.active=index;tab=0;dismissModal();reset();refresh();
+ if(resume)enterConsultation()
 }
 $('#patients').onclick=patients;
 
@@ -214,9 +218,11 @@ let editRevision=0,pending=null,expiry,feedbackTimer,previousEntry=null,dirty=fa
 const inspecting=()=>dialog.open&&dialog.classList.contains('editor')&&!dialog.classList.contains('leaving');
 const visible=()=>!document.hidden&&(!dialog.open||inspecting()||dialog.classList.contains('leaving'));
 const ai=trial(),conversation=dialogue();
+// The public consultation never asks for provider credentials or uses a paid endpoint.
+ai.configure('talk','',true);
 const canDictate=!!(window.SpeechRecognition||window.webkitSpeechRecognition);
 let speechId=0;
-let query=null,verifyAccess=null,spoken=false,speechTimer;
+let query=null,spoken=false,speechTimer;
 function meterLevel(rms){
  if(rms===null){bar.style.removeProperty('--volume');return}
  bar.style.setProperty('--volume',Math.min(1.15,.12+rms*22).toFixed(2))
@@ -301,63 +307,6 @@ function respond(cmd){
  if(cmd.type==='help')return say('Puedes pedirme una pieza, girarla o dictar un hallazgo.');
  if(message.length<150)say(message.replaceAll(' · ', ', '))
 }
-function trialSettings(preferAudio=false){
- const {plan,audio}=ai.usage;
- modal('Nira · Prueba de voz',`
-  <p class="notice">Usa solo datos ficticios. En voz continua, el navegador puede enviar audio a su proveedor. Si eliges «+ Amazon», las órdenes desconocidas también pasan a Amazon como texto. En los modos de audio, Amazon o Whisper reciben cada frase. La IA elegida puede recibir la frase, la pieza activa y el último hallazgo dictado.</p>
-  <label>Modo de voz<select id="aiMode">
-   <option value="basic">Básico · Sin IA externa</option>
-   <option value="talk" ${canDictate?'':'disabled'}>Voz continua · Sin código</option>
-   <option value="fast" ${canDictate?'':'disabled'}>Voz continua + Amazon</option>
-   <option value="aws">Amazon · Nova 2 Sonic · Audio por frases</option>
-   <option value="hybrid">Híbrido · Navegador + Groq</option>
-   <option value="whisper">Whisper + Groq · Audio por pausas</option>
-  </select></label>
-  <div id="aiOptions">
-   <label id="passLabel">Código privado de prueba<input type="password" id="trialCode" maxlength="128" autocomplete="off" placeholder="${ai.enabled&&ai.mode!=='talk'?'En uso · deja vacío para conservarlo':'Código privado de Odonira'}"></label>
-   <label class="confirm"><input type="checkbox" id="freeOnly" required><span id="usageTerms"></span></label>
-   <label class="confirm"><input type="checkbox" id="readBack">Responder en voz alta. Si falta una voz local, el dispositivo puede usar un servicio de voz externo.</label>
-   <small>Esta página · ${audio}/20 audios y ${plan}/20 órdenes con IA. Los límites de tu cuenta también aplican. El código se olvida al recargar.</small>
-   <p>Prueba «Pieza 11, selecciona mesial y anota caries». Espera la pregunta para confirmar.</p>
-  </div><div id="warn" role="status"></div>`,async()=>{
-   if(verifyAccess)return;
-   const mode=$('#aiMode').value,pass=$('#trialCode').value,voice=$('#readBack').checked;
-   const abort=verifyAccess=new AbortController(),btn=$('dialog .primary');
-   btn.disabled=true;$('#warn').textContent='Comprobando configuración…';
-   const timer=setTimeout(()=>abort.abort(),12000);
-   try{
-    await ai.configure(mode,pass,voice,abort.signal);
-    $('#trialCode').value='';
-    $('#niraStatus').textContent=ai.enabled?(['fast','talk'].includes(ai.mode)?'Conversación':ai.mode==='aws'?'Amazon':ai.mode==='hybrid'?'Híbrido':'Whisper'):'Básico';
-    document.body.classList.toggle('nira-on',ai.enabled);
-    dismissModal();speech.start()
-   }catch(e){if(dialog.open&&$('#trialCode'))$('#warn').textContent=abort.signal.aborted?'No hubo respuesta. Vuelve a intentarlo.':e.message}
-   finally{clearTimeout(timer);btn.disabled=false;if(verifyAccess===abort)verifyAccess=null}
-  },'Aplicar y escuchar');
- const mode=$('#aiMode');
- mode.value=preferAudio===true?'aws':ai.enabled?ai.mode:canDictate?'talk':'aws';
- window.speechSynthesis?.getVoices();
- $('#readBack').checked=ai.speak;
- $('#freeOnly').checked=ai.enabled;
- mode.onchange=()=>{
-  const basic=mode.value==='basic';
-  const amazon=['fast','aws'].includes(mode.value);
-  const local=mode.value==='talk';
-  $('#passLabel').hidden=local;
-  $('#trialCode').disabled=local;
-  $('#readBack').checked=ai.enabled&&mode.value===ai.mode?ai.speak:amazon||local;
-  $('#usageTerms').textContent=local?'Usaré datos ficticios y el dictado del navegador.':amazon?'Usaré datos ficticios. Verifiqué mis créditos de AWS y acepto su consumo al enviar órdenes.':'Uso Groq Free y datos ficticios.';
-  $('#freeOnly').checked=ai.enabled&&mode.value===ai.mode;
-  $('#aiOptions').hidden=basic;$('#freeOnly').required=!basic;$('#warn').textContent=''
- };
- mode.onchange()
-}
-$('#niraSettings').onclick=()=>trialSettings();
-$('#useAudio').onclick=()=>{stopVoice();trialSettings(true)};
-function cancelSettings(){
- if($('#trialCode'))$('#trialCode').value='';
- verifyAccess?.abort();verifyAccess=null
-}
 async function route(raw,receivedSteps,buffered=false){
  if(!visible())return;
  const current=inspecting()?selection:null;
@@ -400,7 +349,6 @@ async function route(raw,receivedSteps,buffered=false){
   if(chosen.length&&validFaces(current,chosen))command.entry.face=chosen.join(', ')
  }
  const direct=command.type==='unknown'?localPlan(raw,current):ai.enabled&&command.type==='add'&&command.entry.id?[command]:[];
- if(!ai.enabled&&direct.some(step=>step.type==='add'))return report('Activa Voz continua para confirmar el hallazgo.');
  if(!direct.length&&(command.type!=='unknown'||!ai.enabled)){
   executeCommand(raw,command);
   conversation.remember(command);
@@ -460,11 +408,10 @@ function setVoice(mode,message){
  const writing=mode==='keyboard';
  document.body.classList.toggle('listening',listening);
  bar.inert=mode==='off';
- $('#useAudio').hidden=mode!=='error'||['aws','whisper'].includes(ai.mode);
- bar.dataset.mode=mode;bar.dataset.engine=ai.mode;
+ bar.dataset.mode=mode;
  bar.classList.remove('hearing');
  $('#commandForm').hidden=!writing;
- $('#micText').textContent=({active:ai.enabled?(['fast','talk'].includes(ai.mode)?'Nira · Voz continua':ai.mode==='aws'?'Nira · Amazon · Escuchando':ai.mode==='whisper'?'Nira · Whisper · Escuchando':'Nira · Híbrido · Escuchando'):'Escuchando',starting:'Activando micrófono…',waiting:'Reconectando',error:'Micrófono inactivo'})[mode]||'';
+ $('#micText').textContent=({active:'Nira · Escuchando',starting:'Activando micrófono…',waiting:'Reconectando',error:'Micrófono inactivo'})[mode]||'';
  if(gate.quiet){
   $('#micText').textContent='Nira · En pausa';
   heard.textContent='Micrófono activo · Di «Escucha, Nira»';
@@ -472,7 +419,7 @@ function setVoice(mode,message){
  else if(mode==='active'&&ai.speak&&heard.textContent&&bar.dataset.reply==='yes'){bar.dataset.reply='';report(pending?.prompt||heard.textContent)}
  else if(mode==='active'&&pending)heard.textContent=pending.prompt;
  else if(mode==='active'){
-  heard.textContent=ai.enabled?'Di «Pieza 11, selecciona mesial y anota caries».':'Solo pruebas · El navegador puede enviar audio a un servicio externo.';
+  heard.textContent='Di «Pieza 11, selecciona mesial y anota caries».';
   clearTimeout(feedbackTimer);
   feedbackTimer=setTimeout(()=>{if(!query&&!pending&&!bar.classList.contains('hearing'))heard.textContent='Di «Silencio, Nira» para pausar'},4700)
  }else heard.textContent=message||'';
@@ -617,10 +564,10 @@ function executeCommand(raw,cmd){
  changed(e,current&&e.id?e.id:null,label(e)+' · Borrador')
 }
 document.addEventListener('pointerdown',()=>{if(whisper.running)editRevision++},true);
-document.addEventListener('visibilitychange',()=>{if(document.hidden)stopVoice()});
-window.addEventListener('pagehide',()=>{stopVoice();cancelSettings();ai.configure('basic');document.body.classList.remove('nira-on');$('#niraStatus').textContent='Básico'});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){resumeOnPatient=false;stopVoice()}});
+window.addEventListener('pagehide',stopVoice);
 dialog.addEventListener('input',()=>{if(inspecting()){editRevision++;dirty=true;clearPending()}});
-function help(){modal('Guía de la consulta','<p class="notice">Prototipo con datos ficticios. Usa solo ejemplos. Los cambios se guardan en este navegador, sin sincronización con otros equipos.</p><h3>Odontograma</h3><p>Las 32 piezas permanentes usan la numeración FDI. D e I corresponden a la derecha e izquierda del paciente. Toca una pieza para ampliarla. Arrastra para girarla o pulsa Aislar pieza para verla sin los dientes vecinos. Las superficies coloreadas son orientativas. Comprueba sus nombres en la ficha antes de guardar. Arrastra para girar. Con zoom, arrastra para desplazar.</p><p>El color muestra el registro más reciente de toda la pieza. Las superficies se detallan en el registro. Las marcas de la visita anterior se conservan como referencia.</p><h3>Control por voz</h3><p>El navegador puede enviar audio a un servicio externo para transcribirlo. Usa únicamente datos ficticios. Al abrir la consulta concede el permiso. Al ver «Voz continua», puedes encadenar órdenes. También puedes escribir órdenes desde el menú del paciente.</p><p>«Muéstrame la pieza veinticuatro»<br>«Selecciona mesial de la pieza 11» · «Desmarca mesial»<br>«Aísla la pieza» · «Gira a la derecha»<br>«Acércate» · «Vista frontal» · «Vista completa»<br>«Arcada superior» · «Ver notas»</p><h3>Registrar y corregir</h3><p>«Pieza 24, caries oclusal» o, con una pieza abierta, «Anota caries oclusal». Para texto libre empieza con «Nota». Comprueba cada borrador. Para cambiar el último dictado de esta sesión, di «Corrige, pieza 24, caries distal». «Quita esto» requiere una pieza abierta. Para confirmar un cambio o eliminación di «Confirmar» o «Cancelar» en 15 segundos.</p><p>«Silencio, Nira» pausa el dictado y cancela las propuestas pendientes. El micrófono sigue activo y el navegador puede procesar audio en un servicio externo. Di «Escucha, Nira» para continuar o «Apaga el micrófono» para detener la captura. Activa Nira · IA desde el menú del paciente para interpretar órdenes más libres con Amazon o Groq. Usa solo datos ficticios. Las propuestas de Nira requieren confirmación. Las órdenes no finalizan la consulta.</p><p>Registros por pieza · '+kinds.slice(0,7).join(', ')+'. El modelo es ilustrativo. Revisa siempre los datos antes de cerrar la consulta.</p>')}
+function help(){modal('Guía de la consulta','<p class="notice">Prototipo con datos ficticios. Usa solo ejemplos. Los cambios se guardan en este navegador, sin sincronización con otros equipos.</p><h3>Odontograma</h3><p>Las 32 piezas permanentes usan la numeración FDI. D e I corresponden a la derecha e izquierda del paciente. Toca una pieza para ampliarla. Arrastra para girarla o pulsa Aislar pieza para verla sin los dientes vecinos. Las superficies coloreadas son orientativas. Comprueba sus nombres en la ficha antes de guardar. Arrastra para girar. Con zoom, arrastra para desplazar.</p><p>El color muestra el registro más reciente de toda la pieza. Las superficies se detallan en el registro. Las marcas de la visita anterior se conservan como referencia.</p><h3>Control por voz</h3><p>El navegador puede enviar audio a un servicio externo para transcribirlo. Usa únicamente datos ficticios. Al abrir la consulta concede el permiso. Al ver «Nira · Escuchando», puedes encadenar órdenes. También puedes escribir órdenes desde el menú del paciente.</p><p>«Muéstrame la pieza veinticuatro»<br>«Selecciona mesial de la pieza 11» · «Desmarca mesial»<br>«Aísla la pieza» · «Gira a la derecha»<br>«Acércate» · «Vista frontal» · «Vista completa»<br>«Arcada superior» · «Ver notas»</p><h3>Registrar y corregir</h3><p>«Pieza 24, caries oclusal» o, con una pieza abierta, «Anota caries oclusal». Para texto libre empieza con «Nota». Comprueba cada borrador. Para cambiar el último dictado de esta sesión, di «Corrige, pieza 24, caries distal». «Quita esto» requiere una pieza abierta. Para confirmar un cambio o eliminación di «Confirmar» o «Cancelar» en 15 segundos.</p><p>«Silencio, Nira» pausa el dictado y cancela las propuestas pendientes. El micrófono sigue activo y el navegador puede procesar audio en un servicio externo. Di «Escucha, Nira» para continuar o «Apaga el micrófono» para detener la captura. Usa solo datos ficticios. Las propuestas de Nira requieren confirmación. Las órdenes no finalizan la consulta.</p><p>Registros por pieza · '+kinds.slice(0,7).join(', ')+'. El modelo es ilustrativo. Revisa siempre los datos antes de cerrar la consulta.</p>')}
 $('#help').onclick=help;
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 function underline(){
@@ -657,14 +604,11 @@ const assistant=createAssistant({
  }
 });
 refresh()
-// Only start on entry. Stopping, leaving the page or changing patient ends the session.
+// Start on entry and create a fresh session when switching patients from active dictation.
 function enterConsultation(){
  if(!visible()||!bar.inert||speech.running)return;
- if(!canDictate)return setVoice('error','Este navegador no tiene dictado. Abre en Chrome o configura Audio Amazon.');
- ai.configure('talk','',true);
+ if(!canDictate)return setVoice('error','El dictado no está disponible. Abre en Chrome o escribe una orden.');
  document.body.classList.add('nira-on');
- $('#niraStatus').textContent='Conversación';
- window.speechSynthesis?.getVoices();
  speech.start()
 }
 if(document.hidden)document.addEventListener('visibilitychange',enterConsultation,{once:true});
