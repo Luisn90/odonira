@@ -111,7 +111,7 @@ for(const lower of [false,true]){
  })
 }
 // Orthographic software renderer with screen-space occlusion and per-pixel picking.
-export function render(width,height,{zoom=1,panX=0,panY=0,yaw=0,pitch=0,view=0,marks={},fast=false,scale:customScale,base:pivot,offset=[0,0,0],active=0,detail=0,isolate=0,mask=0,paint=[109,182,255]}={}){
+export function render(width,height,{zoom=1,panX=0,panY=0,yaw=0,pitch=0,view=0,marks={},regions={},fast=false,scale:customScale,base:pivot,offset=[0,0,0],active=0,detail=0,isolate=0,mask=0,paint=[109,182,255]}={}){
  const W=width,H=height,size=W*H,scale=customScale??min(W/98,H/(view?63:114))*zoom,ca=cos(yaw),sa=sin(yaw),cb=cos(pitch),sb=sin(pitch);
  let pixels=new Uint8ClampedArray(size*4),zbuf=new Float32Array(size).fill(-1000),ids=new Uint8Array(size);
  const x0=W/2+panX*W,y0=H/2+panY*H,base=pivot??(view?(view===1?-30:30):0);
@@ -138,9 +138,10 @@ export function render(width,height,{zoom=1,panX=0,panY=0,yaw=0,pitch=0,view=0,m
    let val=.697+.214*light+.099*C+.059*max(0,.84*A+.52*C)+.044*max(0,B);
    let spec=pow(max(0,-.28*A-.36*B+.89*C),28)*31+pow(max(0,.68*A-.18*B+.71*C),36)*29;
    if(gum)val-=.017;
-   const picked=id===active&&(mask&(1<<region[i/6]));
+   const face=region[i/6],picked=id===active&&(mask&(1<<face));
+   const rgb=picked?paint:(regions[id]?.[face]||col);
    for(let k=0;k<3;k++){
-    let color=picked?paint[k]:col[k];
+    let color=rgb[k];
     v[i+3+k]=color*val+spec*(gum?.57:1)+k*(1-val)*(gum?8:25)
    }
   }

@@ -1,5 +1,5 @@
 import {interpret} from './commands.mjs';
-import {norm,faces,kinds,parse} from './parse.mjs';
+import {norm,faces,parse,normalizeDental,validFaces,orderedFaces} from './parse.mjs';
 const clean=s=>norm(s).replace(/[¿?¡!,.:;]+/g,' ').replace(/\s+/g,' ').trim()
  .replace(/^(?:oye )?(?:nira|moli|odonira) /,'').replace(/ por favor$/,'');
 const describe=e=>[e.kind,e.face].filter(Boolean).join(' ').toLowerCase();
@@ -33,21 +33,33 @@ export function dialogue(){
    return reply(records.length?'En la '+id+' tengo '+records.slice(0,3).map(describe).join(', ')+', en borrador.':'No tengo anotaciones para la '+id+' en este borrador.')
   }
   if(proposal?.length===1&&/^(que vas a anotar|que escuchaste|que entendiste|repite|repite la propuesta)$/.test(s)){
-   return reply('Tengo '+describe(proposal[0])+' en la '+proposal[0].id+'. ¿Lo anoto?')
+   return {message:'Tengo '+describe(proposal[0])+' en la '+proposal[0].id+'. ¿Lo anoto?',keepProposal:true}
   }
   if(proposal){
-   if(/^(si|si confirmo|si confirma|si guardalo|correcto|asi es|guardalo|confirmado)$/.test(s))return {type:'confirm'};
-   if(/^(no gracias|descartalo|dejalo|mejor cancela)$/.test(s))return {type:'cancel'};
+   const intent=interpret(s).type;
+   if(/^(si|si confirmo|si confirma|correcto|asi es|confirmado)$/.test(s)||intent==='save')return {type:'confirm'};
+   if(/^(dejalo|mejor cancela)$/.test(s)||intent==='cancel')return {type:'cancel'};
+   // The clinician may dictate the surface in a separate breath.
+   if(proposal.length===1){
+    const base=proposal[0];
+    const cmd=interpret(s.replace(/^(?:y |tambien |guarda(?:r|lo)? )/,''),base.id);
+    if(cmd.type==='surface'&&cmd.checked){
+     if(cmd.id!==base.id||base.kind==='Ausente'||!validFaces(base.id,cmd.surfaces))
+      return {type:'cancel',message:'Repite la pieza, el hallazgo y una superficie válida.'};
+     const face=orderedFaces([...(base.face||'').split(', '),...cmd.surfaces]);
+     return {type:'add',refines:true,entry:{...base,face,raw:base.raw+' · '+raw}}
+    }
+   }
   }
   if(/^(si|si confirmo|confirmado)$/.test(s))return reply('No tengo una propuesta pendiente. ¿Qué quieres anotar?');
   const fix=s.match(/^(?:no |perdon )?(?:era|quise decir|me equivoque es|cambialo a|corrige a) (.+)$/);
   const base=proposal?.length===1?proposal[0]:proposal?null:last;
   if(fix&&base?.id){
-   const id=tooth(fix[1]),face=faces.find(f=>norm(f)===fix[1].replace(/^(?:la )?cara /,''));
+   const id=tooth(fix[1]),face=faces.find(f=>norm(f)===normalizeDental(fix[1]).replace(/^(?:la )?cara /,''));
    if(id||face){
     const entry=parse([id||base.id,base.kind,face||base.face].filter(Boolean).join(' '));
     if(!entry.id)return {type:'cancel',message:'Esa combinación no es válida. Repite la pieza y la cara.'};
-    return {type:proposal?'add':'correct',entry:{...entry,raw,dictated:true}}
+    return {type:proposal?'add':'correct',refines:!!proposal,entry:{...entry,raw,dictated:true}}
    }
   }
   if(!proposal&&!last?.id&&fix&&tooth(fix[1]))return {type:'focus',id:tooth(fix[1])};
@@ -61,8 +73,6 @@ export function dialogue(){
    return cmd.entry?.id?cmd:reply('No pude asociar esa cara a la pieza. ¿Puedes repetir el hallazgo?')
   }
   if(id)return {type:'focus',id};
-  if(!current&&/^(?:aqui )?(?:una )?(?:caries|fractura|restauracion|implante|corona|endodoncia)(?: (?:oclusal|incisal|mesial|distal|vestibular|palatina|lingual))?$/.test(s))
-   return ask('¿En qué pieza lo anoto?',s.replace(/^(?:aqui )?(?:una )?/,''));
   if(current&&/^(?:mas cerca|acercala|acercalo|acercame|ampliala|haz zoom)(?: un (?:poco|poquito))?$/.test(s))return {type:'zoom',step:1};
   const simplified=s.replace(/^(?:ahora |y ahora |por favor )/,'')
    .replace(/^(?:me puedes|puedes|podrias|quiero que me|quisiera|me gustaria) (?:mostrarme|mostrar|ensenarme|ensenar|muestres|ver|enfocar|abrir) /,'ver ')
@@ -71,12 +81,10 @@ export function dialogue(){
    .replace(/^(?:aqui |en esta pieza )?(?:tenemos|veo|hay|ponle|anotale|registrale|agregale|tiene) /,'anota ');
   const command=interpret(simplified,current,last);
   if(['focus','turn','zoom','view','isolate'].includes(command.type)||command.type==='add'&&command.entry?.id)return command;
-  if(!current&&/^((?:anota|registra|agrega|marca|apunta) )/.test(simplified)){
-   const body=simplified.replace(/^\S+ (?:una? )?/,'');
-   const words=body.split(' ');
-   if(kinds.slice(0,7).some(k=>norm(k)===words[0])&&words.slice(1).every(w=>faces.some(f=>norm(f)===w)))
-    return ask('¿En qué pieza anoto '+body+'?',body)
-  }
+  const f=command.finding;
+  if(f?.invalidTooth)return reply('Indica una sola pieza con un número FDI válido. Por ejemplo, «Caries mesial en la 36».');
+  if(f?.missing)return ask('¿En qué pieza anoto '+describe(f)+'?',describe(f));
+  if(f?.invalid)return reply(f.kind==='Ausente'?'Ausente se registra en la pieza completa.':'Revisa la superficie de la pieza '+f.id+'. Esa cara no está disponible.');
   return null
  }
  return {read,remember,reset}

@@ -1,4 +1,4 @@
-import {parse,nums,norm,faces} from './parse.mjs';
+import {parse,nums,norm,faces,normalizeDental,spokenFinding} from './parse.mjs';
 
 // Match complete utterances. A number or an incidental word is not a clinical entry.
 const clean=s=>norm(s).replace(/[.,;:!?¿¡–-]+/g,' ').replace(/\s+/g,' ').trim();
@@ -11,10 +11,10 @@ function focus(text){
 }
 // Surface selection is an editor action, never a diagnosis or a deletion.
 function surfaceCommand(text,current){
- const s=text.replace(/^(?:ahora |y ahora |quiero |puedes |me puedes |quiero que |por favor )/,'')
+ const s=normalizeDental(text).replace(/^(?:ahora |y ahora |quiero |puedes |me puedes |quiero que |por favor )/,'')
   .replace(/\b(?:seleccion a|seleccion|selecciona|seleccionar|selecciones)\b/g,'selecciona')
-  .replace(/\b(?:mes ial|me sial|mecial)\b/g,'mesial')
-  .replace(/\b(?:la |las )?(?:caras?|superficies?) /g,'');
+  .replace(/\b(?:la |las )?(?:caras?|superficies?|areas?|zonas?) /g,'')
+  .replace(/^en /,'');
  const verb='(?:selecciona|marca|marcar|agrega|anade|desmarca|deselecciona|quita)';
  const pattern='(?:'+faces.map(norm).join('|')+')';
  const list='(?:la )?'+pattern+'(?: (?:y )?(?:la )?'+pattern+')*';
@@ -37,7 +37,8 @@ export function interpret(raw,selected=null,last=null){
  if(/^(ayuda|abrir ayuda|comandos|que puedo decir|que puedes hacer)$/.test(s))return {type:'help'};
  if(/^(cerrar|cierra|oculta|ocultar) (la )?ayuda$/.test(s))return {type:'closeHelp'};
  if(/^(confirmar|confirmo|confirma|confirmar eliminacion|si eliminar|si elimina|si borralo)$/.test(s))return {type:'confirm'};
- if(/^(cancelar|cancela|no|mejor no)$/.test(s))return {type:'cancel'};
+ if(/^(?:si )?(?:guarda(?:r|lo|la)?|salva(?:r|lo)?)(?: el registro)?$/.test(s))return {type:'save'};
+ if(/^(cancelar|cancela|no|mejor no|no guardes|no lo guardes|no guardar|no gracias|descartalo)$/.test(s))return {type:'cancel'};
  if(/^(deshacer|deshaz|deshacer lo ultimo|deshaz lo ultimo|borra lo ultimo|quita lo ultimo|elimina lo ultimo|borra el ultimo registro|quita el ultimo registro)$/.test(s))return {type:'undo'};
  const remove=s.match(/^(?:quita|quitar|borra|borrar|elimina|eliminar|suprime) (.+)$/);
  if(remove){
@@ -70,7 +71,9 @@ export function interpret(raw,selected=null,last=null){
  if(/^(?:anota|apunta|escribe|registra) que /i.test(phrase)){
   return {type:'add',entry:{category:6,raw:phrase,note:phrase.replace(/^\S+ que /i,''),dictated:true}}
  }
- let entry=clinical(body,change?last?.id:selected);
+ const spoken=spokenFinding(change?clean(body):s,change?last?.id:selected);
+ if(spoken?.invalid||spoken?.missing||spoken?.invalidTooth)return {type:'unknown',finding:spoken};
+ let entry=spoken||clinical(body,change?last?.id:selected);
  if(change&&!entry&&last?.id){
   const corrected=parse(last.id+' '+last.kind+' '+clean(body).replace(/^(?:a |por |es )/,''));
   if(corrected.id&&corrected.face)entry=corrected

@@ -34,7 +34,7 @@ const nodes=labels.map(l=>{
  b.className='num';b.dataset.id=l.id;b.setAttribute('aria-label','Pieza '+l.id);b.textContent=l.id;
  $('#labels').append(b);return {...l,b}
 });
-let pose=defaults(0),anim,drag,raf,marks={};
+let pose=defaults(0),anim,drag,raf,marks={},regions={};
 let target=null,previous=null,lastLens=null,mask=0,paint=[103,174,255],targetPose=null;
 const inspect=$('#inspect'), shortName=['','Incisivo central','Incisivo lateral','Canino','Primer premolar','Segundo premolar','Primer molar','Segundo molar','Tercer molar'];
 const detailAngle=id=>({yaw:((id<20||id>40) ? .18 : -.18),pitch:(id<30?1:-1)*(id%10<=3?-.22:.37)});
@@ -127,11 +127,11 @@ function regionAt(e){
  return face
 }
 export let camera=defaults(0);
-export function updateChart(palette,tones){
- marks=palette;
+export function updateChart(palette,tones,areas={}){
+ marks=palette;regions=areas;
  for(let {b,id} of nodes){
-  b.classList.toggle('mark',id in palette);
-  if(id in palette)b.style.setProperty('--tone',tones[id]);else b.style.removeProperty('--tone')
+  b.classList.toggle('mark',id in tones);
+  if(id in tones)b.style.setProperty('--tone',tones[id]);else b.style.removeProperty('--tone')
  }
  queue()
 }
@@ -150,7 +150,7 @@ function draw(fast=false){
  const oblique=clamp(-yaw/.778,-1,1);
  panX-=3.8*oblique*scale/w;panY-=1.2*Math.abs(oblique)*scale/h;
  const amount=pose.detail;
- let palette=marks;
+ let palette=marks,areas=regions;
  if(target&&amount>0){
   const r=finalBounds||scene.getBoundingClientRect(),box=$('#workarea').getBoundingClientRect();
   const {cx:x,cy:y,cz:z}=pose,tx=x*ca+(z-14)*sa,ty=(y-base)*cb+(x*sa-(z-14)*ca)*sb;
@@ -161,14 +161,20 @@ function draw(fast=false){
   scale+=amount*(closeScale-scale);
   panX+=(txScreen-.5-panX-tx*closeScale/w)*amount;
   panY+=(tyScreen-.5-panY-ty*closeScale/h)*amount;
-  palette={...marks};
-  if(mask&&target.id in palette)delete palette[target.id];
-  if(amount>.15)for(let key in palette)if(+key!==target.id)palette[key]=palette[key].map((v,i)=>v+([248,249,249][i]-v)*amount);
+  if(amount>.15){
+   const fade=rgb=>rgb.map((v,i)=>v+([248,249,249][i]-v)*amount);
+   palette={...marks};areas={...regions};
+   for(const id in marks)if(+id!==target.id)palette[id]=fade(marks[id]);
+   for(const id in regions)if(+id!==target.id){
+    areas[id]={};
+    for(const i in regions[id])areas[id][i]=fade(regions[id][i])
+   }
+  }
  }
  const dpr=gpu?Math.min(fast?1.35:2.2,Math.max(1.6,devicePixelRatio),1670/w,1530/h):
  fast?Math.min(1.12,400/h,620/w):Math.min(2.25,Math.max(1.7,devicePixelRatio),1800/w,1480/h);
  const width=Math.round(w*dpr),height=Math.round(h*dpr);
- const lens={base,offset,panX,panY,pitch,yaw,scale:scale*dpr,marks:palette,view,active:target?.id||0,detail:amount,isolate:pose.isolate,mask,paint};
+ const lens={base,offset,panX,panY,pitch,yaw,scale:scale*dpr,marks:palette,regions:areas,view,active:target?.id||0,detail:amount,isolate:pose.isolate,mask,paint};
  lastLens=lens;
  ++serial;
  if(gpu)gpu.draw(width,height,lens,fast);

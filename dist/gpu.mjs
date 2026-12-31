@@ -24,6 +24,7 @@ export function makeRenderer(canvas){
   layout(location=2) in float region;
   uniform int faceMask;
   uniform vec3 accent;
+  uniform vec3 areaColors[8];
   out vec4 color;
   vec3 turn(vec3 p){
     vec3 t=vec3(p.x*rot.x+p.z*rot.y,p.y,p.z*rot.x-p.x*rot.y);
@@ -39,7 +40,9 @@ export function makeRenderer(canvas){
     float spec=pow(max(0.,dot(n,vec3(-.28,-.36,.89))),28.)*31.+pow(max(0.,dot(n,vec3(.68,-.18,.71))),36.)*29.;
     bool gum=tint.w<2.;
     if(gum)v-=.017;
-    vec3 rgb=((faceMask & (1 << int(region)))!=0)?accent:tint.rgb;
+    vec3 rgb=areaColors[int(region)];
+    if(rgb==vec3(0.))rgb=tint.rgb;
+    if((faceMask & (1 << int(region)))!=0)rgb=accent;
     color=vec4((rgb*v+spec*(gum?.57:1.)+vec3(0.,1.,2.)*(1.-v)*(gum?8.:25.))/255.,tint.w/255.);
   }`,`in vec4 color;out vec4 outColor;void main(){outColor=color;}`);
  const screen=program(`
@@ -89,6 +92,7 @@ export function makeRenderer(canvas){
  });
  const fb=gl.createFramebuffer(),color=gl.createTexture(),depth=gl.createTexture();
  const faceMask=loc(solid,"faceMask"), tint=loc(solid,'tint'),pivot=loc(solid,'pivot');
+ const areaColors=loc(solid,'areaColors[0]'),areas=new Float32Array(24);
  function resize(w,h){
   canvas.width=w;canvas.height=h;gl.viewport(0,0,w,h);
   gl.bindFramebuffer(gl.FRAMEBUFFER,fb);
@@ -120,6 +124,9 @@ export function makeRenderer(canvas){
    for(const {id,arch,vao,count} of shapes){
     if(view&&arch!==view||isolate===1&&id!==active)continue;
     gl.uniform1i(faceMask,id===active?mask:0);
+    areas.fill(0);
+    for(const face in pose.regions?.[id])areas.set(pose.regions[id][face],3*face);
+    gl.uniform3fv(areaColors,areas);
     gl.uniform2f(pivot,base,offset[arch]);
     let rgb=marks[id]||(id===1?[244,171,178]:[248,249,249]);gl.uniform4f(tint,...rgb,id);
     gl.bindVertexArray(vao);gl.drawElements(gl.TRIANGLES,count,gl.UNSIGNED_INT,0)

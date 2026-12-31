@@ -26,6 +26,10 @@ El enlace de prueba `/voz/<agent_id>` vincula un navegador al agente de demostra
 
 La barra mide los paquetes de audio salientes, incluso cuando el agente no envía eventos de actividad de voz. Las transcripciones de órdenes reconocibles se aplican localmente y la herramienta `control_odonira` recibe el resultado de ese turno. El parámetro de la herramienta es `orden`, de tipo texto. Un hallazgo solo se añade al borrador si el usuario confirma la propuesta.
 
+Prueba «Guarda una carie en mesia de la muela treinta y seis». Comprueba que la propuesta muestre «36 Caries Mesial». Di «Guardar» o «Confirmar» en los siguientes 15 segundos, o «Cancelar». También puedes decir «Pieza 36», «Mesial», «Caries» y «Guardar» en turnos separados. Si falta el número y no hay una pieza abierta, Nira lo pregunta. Puedes completar la propuesta con «Y oclusal» o corregirla con «No, era distal». La herramienta del agente puede proponer un registro. La confirmación debe venir del usuario.
+
+Cada hallazgo se guarda por paciente, visita, pieza y conjunto de superficies. La lista conserva varios hallazgos, incluso si comparten una cara. La superficie muestra el color del hallazgo más reciente en esa cara y el número muestra el del último registro de la pieza. «Ausente» corresponde a la pieza completa. Ejecuta `node test/findings.mjs` para comprobar los tipos de registro y las caras disponibles en las 32 piezas.
+
 Ejecuta `node test/eleven.mjs`, `node test/voice-stream.mjs` y `node test/handsfree.mjs`. Para la prueba completa instala Playwright para Python con Chromium y ejecuta `python test/voice-browser.py` con `ODONIRA_AGENT` definido en el entorno de pruebas. Usa el ID del agente de prueba, sin la ruta. El navegador recibe audio sintético y Playwright intercepta todas las conexiones de la prueba sin llamar al agente real.
 
 ## Datos y voz

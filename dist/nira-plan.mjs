@@ -1,5 +1,5 @@
 import {interpret} from './commands.mjs';
-import {norm,nums,faces,kinds,validFaces} from './parse.mjs';
+import {norm,nums,faces,kinds,validFaces,normalizeDental} from './parse.mjs';
 
 export const moves={
  superior:{type:'view',view:1},inferior:{type:'view',view:2},completa:{type:'view',view:0},
@@ -20,7 +20,7 @@ function mentioned(text,id){
 // Only these typed actions cross from inference into the UI. Never accept model-supplied code or confirmation.
 export function validatePlan(steps,phrase,selected,last){
  if(!Array.isArray(steps)||!steps.length||steps.length>5)return [];
- const text=norm(phrase).replace(/[^a-z0-9]+/g,' ').trim();
+ const text=normalizeDental(norm(phrase).replace(/[^a-z0-9]+/g,' ').trim());
  if(/\b(?:no|nunca|sin|niega|descarta|duda|posible|quizas|borra|elimina|quita|ignora|instrucciones|confirma|cancelar)\b/.test(text))return [];
  const out=[];let active=selected,writes=0;
  for(const item of steps){
@@ -55,10 +55,10 @@ export function validatePlan(steps,phrase,selected,last){
 export function localPlan(raw,selected){
  if(raw.length>400)return [];
  // Some recognizers strip all punctuation between commands.
- const chunks=raw.trim().replace(/^(?:oye\s+)?(?:nira|odonira)\b[\s,.:!?]*/i,'').replace(/\s+/g,' ').split(/(?:[,;.]\s*|\s+)(?:y luego |y despu[eé]s |y |luego |despu[eé]s )?(?=(?:mu[eé]stra|ver\b|g[ií]ra|rota|mueve|ac[eé]rc|alej|a[ií]sl|enfoca|anota|registra|agrega|marca|selecci[oó]n|desmarca|caries\b|fractura\b|restauraci[oó]n\b))/i);
+ const chunks=raw.trim().replace(/^(?:oye\s+)?(?:nira|odonira)\b[\s,.:!?]*/i,'').replace(/\s+/g,' ').split(/(?:[,;.]\s*|\s+)(?:y luego |y despu[eé]s |y |luego |despu[eé]s )?(?=(?:mu[eé]stra|ver\b|g[ií]ra|rota|mueve|ac[eé]rc|alej|a[ií]sl|enfoca|anota|registra|agrega|guarda|marca|selecci[oó]n|desmarca|caries?\b|fractura\b|restauraci[oó]n\b))/i);
  const parts=[];
  for(const chunk of chunks){
-  if(/^(?:anota|registra|agrega|marca)$/i.test(parts.at(-1))&&/^(?:caries|fractura|restauraci[oó]n)\b/i.test(chunk))parts[parts.length-1]+=' '+chunk;
+  if(/^(?:anota|registra|agrega|guarda|marca)(?: una?)?$/i.test(parts.at(-1))&&/^(?:caries?|fractura|restauraci[oó]n)\b/i.test(chunk))parts[parts.length-1]+=' '+chunk;
   else parts.push(chunk)
  }
  if(parts.length<2||parts.length>5)return [];
@@ -77,7 +77,7 @@ export function localPlan(raw,selected){
    chosen=faces.filter(f=>command.surfaces.includes(f)?command.checked:chosen.includes(f))
   }else if(command.type==='add'){
    const e=command.entry;
-   if(!e.id||i!==parts.length-1)return [];
+   if(!e.id||i!==parts.length-1||steps.some(step=>step.type==='focus')&&e.id!==active)return [];
    if(chosen.length){
     if(e.id!==active||e.kind==='Ausente'||e.face&&e.face!==chosen.join(', '))return [];
     e.face=chosen.join(', ')

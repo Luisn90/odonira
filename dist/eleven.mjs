@@ -32,10 +32,11 @@ export async function pairedAgent({hash,search,pathname},storage){
 }
 
 const allowed=new Set(['focus','surface','turn','front','zoom','view','reset','isolate','back','tab','help','closeHelp']);
-export const prohibited=/\b(no|nunca|sin|borra|elimina|confirma|confirmar|guarda|deshaz|descarta|niega|posible|quizas)\b/;
+export const prohibited=/\b(no|nunca|sin|borra|elimina|confirma|confirmar|deshaz|descarta|niega|posible|quizas|duda|posiblemente|probable|sospecha)\b/;
 export function safeCommand(raw,current){
  if(typeof raw!=='string'||raw.length>240||prohibited.test(norm(raw)))return null;
  const cmd=interpret(raw,current);
+ if(cmd.finding)return null;
  if(allowed.has(cmd.type))return cmd;
  if(cmd.type==='add'&&cmd.entry.id&&cmd.entry.kind&&!cmd.entry.note)return cmd;
  // Only dispatch compound instructions that our local parser validated in full.

@@ -1,4 +1,4 @@
-import {pairedAgent,elevenSession,safeCommand,prohibited} from './eleven.mjs?v=voice4';
+import {pairedAgent,elevenSession,safeCommand,prohibited} from './eleven.mjs?v=voice5';
 import {handsFree} from './handsfree.mjs?v=4';
 import {voiceGate} from './voice-gate.mjs';
 import {monitorInput} from './input-meter.mjs';
@@ -11,7 +11,8 @@ import {interpret} from './commands.mjs';
 import {speechSession} from './speech.mjs';
 import {turn,zoom,camera,interact,updateChart,reset,examine,returnToChart,surfacePreview} from './viewer.mjs';
 import {render} from './model.mjs';
-import {parse,kinds,noteNames,nums,faces,validFaces,norm} from './parse.mjs';
+import {chart} from './chart.mjs';
+import {parse,kinds,noteNames,nums,faces,validFaces,norm,orderedFaces} from './parse.mjs';
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const paths={
  steth:'M5 3H3v5a6 6 0 0 0 12 0V3h-2M9 14v1a6 6 0 0 0 12 0v-3M18.5 9.5a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0M6 2v2m6-2v2',
@@ -38,15 +39,19 @@ db.list[0].draft=['Pieza 16 caries oclusal','Pieza 25 restauración distal','Pie
 db.list[0].bg=['Control odontológico hace seis meses.','',''];
 try{let data=JSON.parse(localStorage.getItem(key));if(data?.list?.length)db=data}catch{}
 const pat=()=>db.list[db.active],draft=()=>pat().draft,dialog=$('#dialog');
-let tab=0,selection=null,old=null,tm,canSave=true;
+let tab=0,selection=null,tm,canSave=true;
 function toast(msg){clearTimeout(tm);$('#toast').textContent=msg;$('#toast').classList.add('show');tm=setTimeout(()=>$('#toast').classList.remove('show'),3400)}
 function save(){
  try{localStorage.setItem(key,JSON.stringify(db));canSave=true}catch{canSave=false}
  $('#saved').innerHTML=icon('cloud')+(canSave?'Guardado local':'Sin guardar');
  if(!canSave)toast('No hay almacenamiento disponible. Los cambios son temporales.')
 }
-let resumeAfterDialog=false;
+let resumeAfterDialog=false,leavingTimer;
 function modal(title,html,submit,label='Guardar'){
+ // A new voice command can arrive while the previous sheet is fading out.
+ if(dialog.classList.contains('leaving')){
+  clearTimeout(leavingTimer);dialog.inert=false;dialog.classList.remove('leaving')
+ }
  if(!dialog.classList.contains('editor')){
   if(!dialog.open)resumeAfterDialog=true;
   hands.suspend()
@@ -69,10 +74,11 @@ dialog.onclick=e=>{
 dialog.oncancel=e=>{e.preventDefault();dismissModal()};
 function dismissModal(){
  if(!dialog.open||dialog.classList.contains('leaving'))return;
+ dirty=false;clearPending();
  if(dialog.classList.contains('editor'))returnToChart();
  if(reduced.matches){dialog.close();return}
  dialog.classList.add('leaving');dialog.inert=true;
- setTimeout(()=>{dialog.close();dialog.inert=false;dialog.classList.remove('leaving')},165)
+ leavingTimer=setTimeout(()=>{dialog.close();dialog.inert=false;dialog.classList.remove('leaving')},165)
 }
 dialog.onclose=()=>{
  if(dialog.open)return;
@@ -91,22 +97,20 @@ function showFaces(transient=0){
 }
 interact(tooth);
 function request(){
- let marks={},legend=new Set([0,1,2]),past=old?.marks||pat().visits[0]?.marks||{};
- for(let [id,k] of Object.entries(past)){marks[id]=k;legend.add(k)}
- if(!old)for(let e of draft())if(e.id){let k=kinds.indexOf(e.kind);marks[e.id]=k;legend.add(k)}
- const palette=Object.fromEntries(Object.entries(marks).map(([id,k])=>[id,tints[k]]));
- updateChart(palette,Object.fromEntries(Object.entries(marks).map(([id,k])=>[id,colors[k]])));
+ const {latest,marks,regions,legend}=chart(pat().visits,draft(),tints);
+ updateChart(marks,Object.fromEntries(Object.entries(latest).map(([id,k])=>[id,colors[k]])),regions);
  $('#legend').innerHTML=[...legend].map(k=>'<span><b style="background:'+colors[k]+'"></b>'+kinds[k]+'</span>').join('');
  highlight()
 }
 function highlight(){$$('.num').forEach(b=>b.classList.toggle('selected',+b.dataset.id===selection))}
 const display=(e,full=false)=>e.id?['Pieza '+e.id+' · '+e.kind,[e.face||(e.kind==='Ausente'?'Pieza completa':'Sin cara especificada'),e.note].filter(Boolean).join(' · ')]:[noteNames[e.category],e.note];
+const sameFinding=(a,b)=>a.id===b.id&&a.kind===b.kind&&orderedFaces((a.face||'').split(', '))===orderedFaces((b.face||'').split(', '));
 function entry(e,index){
  let [title,subtitle]=display(e),k=kinds.indexOf(e.kind);
  return '<button class="entry" data-index="'+index+'"><span class="tooth" style="--tone:'+(colors[k]||'#4770eb')+'">'+svg(e.id?'tooth':'note')+'</span><span class="info"><strong>'+esc(title)+'</strong><small>'+esc(subtitle)+'</small></span>'+icon('pencil')+'</button>'
 }
 function list(){
- let source=old?.entries||draft();
+ let source=draft();
  $('#count').textContent=source.filter(e=>e.id).length;
  let html=source.map((e,i)=>!!e.id===(tab===0)?entry(e,i):'').join('');
  $('#entries').innerHTML=html||'<p class="empty">'+(tab?'Añade el motivo de consulta, la evaluación o el plan de tratamiento.':'Toca una pieza o dicta un hallazgo para empezar.')+'</p>';
@@ -132,20 +136,14 @@ function refresh(){
 }
 $$('[data-tab]').forEach(b=>b.onclick=()=>{tab=+b.dataset.tab;list()});
 function tooth(id){
- let indices=draft().map((e,i)=>e.id===id?i:-1).filter(i=>i>=0),prev=pat().visits[0]?.marks[id];
+ const indices=draft().map((e,i)=>e.id===id?i:-1).filter(i=>i>=0);
+ const previous=pat().visits.map(v=>({date:v.date,entries:v.entries.filter(e=>e.id===id)})).filter(v=>v.entries.length);
  selection=id;highlight();inspectTooth(id);
- if(!indices.length&&prev==null)return edit(-1,id);
+ if(!indices.length&&!previous.length)return edit(-1,id);
  $('#gesture span').textContent='Arrastra para girar';
  surfacePreview(0);
- const last=draft()[indices[0]]||pat().visits.flatMap(v=>v.entries).find(e=>e.id===id);
- if(last?.face){
-  let bits=0;
-  for(const f of last.face.split(', ')){
-   const j=faces.indexOf(f);if(j>=0)bits|=1<<(j+1)
-  }
-  surfacePreview(bits,tints[kinds.indexOf(last.kind)])
- }
- modal('Pieza '+id,(prev!=null?'<p class="notice">Último estado guardado · '+kinds[prev]+'</p>':'')+indices.map(i=>entry(draft()[i],i)).join('')+'<div class="actions"><button type="button" class="primary" id="addAnother">Añadir registro</button></div>');
+ const history=previous.map((v,i)=>'<details '+(!i?'open':'')+'><summary>Visita · '+esc(v.date)+'</summary>'+summary(v.entries)+'</details>').join('');
+ modal('Pieza '+id,indices.map(i=>entry(draft()[i],i)).join('')+history+'<div class="actions"><button type="button" class="primary" id="addAnother">Añadir registro</button></div>');
  $$('dialog [data-index]').forEach(b=>b.onclick=()=>edit(+b.dataset.index));$('#addAnother').onclick=()=>edit(-1,id)
 }
 function options(arr,current){return arr.map(v=>'<option '+(v===current?'selected':'')+'>'+v+'</option>').join('')}
@@ -155,10 +153,12 @@ function edit(i=-1,id){
  let fields=isTooth?'<div class="row"><label>Pieza FDI<select id="id">'+options(nums,n)+'</select></label><label>Registro<select id="kind" required>'+(e.kind?'':'<option value="" disabled selected>Seleccionar</option>')+options(kinds,e.kind)+'</select></label></div><h3>Superficies</h3><div class="faces">'+faces.map(f=>'<label><input type="checkbox" value="'+f+'" '+(e.face?.includes(f)?'checked':'')+'>'+f+'</label>').join('')+'</div><small>Deja las caras sin marcar si corresponde a toda la pieza.</small>':'<label>Sección<select id="category">'+options(noteNames,noteNames[idx])+'</select></label>';
  modal((i<0?'Añadir ':'Editar ')+(isTooth?'registro':'nota'),fields+'<label>'+(isTooth?'Observaciones':'Anotación')+'<textarea id="note" maxlength="1500" '+(isTooth?'':'required')+'>'+esc(e.note)+'</textarea></label>'+(e.previous?'<p>Antes de corregir<br>«'+esc(e.previous)+'»</p>':'')+(e.raw?'<p>Texto original<br>«'+esc(e.raw)+'»</p>':'')+'<div id="warn" role="alert"></div>',()=>{
  let value={note:$('#note').value.trim(),raw:e.raw,previous:e.previous};
+ $('#warn').textContent='';
  if(isTooth){
   let arr=$$('.faces input:checked').map(x=>x.value);
   value.id=+$('#id').value;value.kind=$('#kind').value;value.face=arr.join(', ');
   if(!validFaces(value.id,arr)||value.kind==='Ausente'&&arr.length){$('#warn').textContent='Revisa las superficies de la pieza seleccionada.';return}
+  if(draft().some((x,j)=>i!==j&&sameFinding(value,x)&&value.note===(x.note||''))){$('#warn').textContent='Ese registro ya está en el borrador.';return}
  }else{
   if(!value.note)return;value.category=$('#category').selectedIndex
  }
@@ -212,8 +212,9 @@ $('#finish').onclick=()=>{
 $('#history').onclick=()=>{
  let p=pat();
  modal('Historial de consultas','<p>'+esc(p.name)+' · HC '+p.hc+'</p>'+(p.visits.length?p.visits.map((v,i)=>'<details '+(!i?'open':'')+'><summary>'+esc(v.date)+' · '+v.entries.length+' registros</summary><canvas class="snapshot" data-shot="'+i+'" width="630" height="730"></canvas>'+summary(v.entries)+'<h3>Antecedentes en la visita</h3><p>'+v.bg.map((x,j)=>['Historia','Alergias','Medicación'][j]+' · '+esc(x||'Sin registrar')).join('\n')+'</p></details>').join(''):'<p class="notice">Aún no hay visitas cerradas. Cuando finalices la consulta, aquí podrás ver el odontograma y las notas de esa fecha.</p>'));
- function shot(canvas){if(canvas.dataset.ready)return;let v=p.visits[+canvas.dataset.shot],marks=Object.fromEntries(Object.entries(v.marks).map(([id,k])=>[id,tints[k]]));
- let {pixels}=render(630,730,{marks});canvas.getContext('2d').putImageData(new ImageData(pixels,630,730),0,0);canvas.dataset.ready='1'}
+ function shot(canvas){if(canvas.dataset.ready)return;
+ const {marks,regions}=chart(p.visits.slice(+canvas.dataset.shot),[],tints);
+ let {pixels}=render(630,730,{marks,regions});canvas.getContext('2d').putImageData(new ImageData(pixels,630,730),0,0);canvas.dataset.ready='1'}
  $$('details').forEach(x=>{x.ontoggle=()=>{if(x.open)shot(x.querySelector('canvas'))};if(x.open)shot(x.querySelector('canvas'))})
 };
 // Voice and typed commands use the same dispatcher and the active patient's draft.
@@ -279,7 +280,7 @@ window.addEventListener('hashchange',()=>{
 });
 function runNiraCommand(raw,cmd){
  if(!visible()||gate.quiet)return 'Escucha suspendida.';
- if(dirty||query){
+ if(query||dirty&&cmd?.type!=='surface'){
   report('Termina la edición antes de cambiar la ficha.');
   return heard.textContent
  }
@@ -315,18 +316,36 @@ const eleven=elevenSession({
    return 'Escucha detenida.'
   }
   if(pending){
-   if(cmd.type==='cancel'||/^(?:nira )?(?:confirmar|confirmo|confirma|si confirmo)$/.test(words)){
-    executeCommand(raw,cmd.type==='cancel'?cmd:{type:'confirm'});return heard.textContent
+   const reply=pending.entries&&conversation.read(raw,current,previousEntry,draft(),pending.entries);
+   if(reply?.type==='cancel'&&reply.message){
+    clearPending();report(reply.message);return reply.message
+   }
+   if(cmd.type==='cancel'||reply?.type==='cancel'||reply?.type==='confirm'||/^(?:nira )?(?:confirmar|confirmo|confirma|si confirmo)$/.test(words)){
+    executeCommand(raw,{type:cmd.type==='cancel'||reply?.type==='cancel'?'cancel':'confirm'});return heard.textContent
+   }
+   if(reply?.type==='add'&&reply.refines){
+    clearPending();return runNiraCommand(raw,reply)
    }
    report(pending.prompt);return pending.prompt
   }
+  if(cmd.type==='save'){
+   executeCommand(raw,cmd);return heard.textContent
+  }
   if(['confirm','cancel'].includes(cmd.type)){
+   conversation.reset();
    report('No hay una propuesta pendiente.');return heard.textContent
   }
   if(prohibited.test(words)){
+   conversation.reset();
    report('Sin cambios. Repite la orden si quieres modificar la ficha.');
    return 'No ejecutes cambios en este turno.'
   }
+  // Reuse the same follow-up as local dictation when the tooth was omitted.
+  if(cmd.finding||cmd.type==='focus'){
+   const reply=conversation.read(raw,current,previousEntry,draft());
+   if(reply?.message){report(reply.message);return reply.message}
+   if(reply?.type==='add')return runNiraCommand(raw,reply)
+  }else conversation.reset();
   const action=safeCommand(raw,current);
   if(action)return runNiraCommand(raw,action);
   report('Oí «'+text.slice(0,110)+'»');
@@ -400,7 +419,7 @@ function respond(cmd){
  if(['zoom','turn','front','view','reset','back','tab'].includes(cmd.type))return;
  if(cmd.type==='isolate'&&inspecting())return;
  if(cmd.type==='focus'&&inspecting()&&selection===cmd.id)return;
- if(cmd.type==='confirm'&&message.includes('Borrador'))return say('Listo, quedó en el borrador.');
+ if(['confirm','save'].includes(cmd.type)&&/borrador/i.test(message)&&canSave)return say('Listo, quedó en el borrador.');
  if(cmd.type==='cancel')return say('De acuerdo, sin cambios.');
  if(cmd.type==='confirm'&&message.startsWith('Eliminado'))return say('Registro eliminado del borrador.');
  if(cmd.type==='add'&&!cmd.entry.id)return say(message.endsWith('Borrador')?'Nota en borrador.':'Revisa la nota en pantalla.');
@@ -440,14 +459,14 @@ async function route(raw,receivedSteps,buffered=false,verified=null){
   return answer(dialogTurn.message)
  }
  const command=verified||dialogTurn||interpret(raw,current,previousEntry);
- if(buffered&&command.type==='confirm')return report('Confirma después de revisar la propuesta.');
+ if(buffered&&['save','confirm'].includes(command.type))return report('Confirma después de revisar la propuesta.');
  if(command.type==='stop'||command.type==='cancel'){
   cancelNira();conversation.reset();executeCommand(raw,command);return respond(command)
  }
  if(query){
   // A new explicit action supersedes a slow interpretation. Never confirm it blindly.
   cancelNira();
-  if(command.type==='confirm')return report('Espera a que aparezca la propuesta.')
+  if(['save','confirm'].includes(command.type))return report('Espera a que aparezca la propuesta.')
  }
  if(command.type==='add'&&command.entry.id===current&&current&&!dirty&&!command.entry.face&&command.entry.kind!=='Ausente'&&$('#kind')?.value===''){
   const chosen=$$('.faces input:checked').map(x=>x.value);
@@ -476,20 +495,19 @@ async function route(raw,receivedSteps,buffered=false,verified=null){
   const additions=plan.filter(step=>step.type==='add').map(step=>step.entry);
   const correction=plan.find(step=>step.type==='correct');
   if(correction){executeCommand(raw,correction);respond(correction);return}
-  const same=(a,b)=>a.id===b.id&&a.kind===b.kind&&a.face===b.face;
-  if(additions.some((e,i)=>draft().some(x=>same(x,e))||additions.slice(0,i).some(x=>same(x,e))))return answer('Ese registro ya está en el borrador.');
+  if(additions.some((e,i)=>draft().some(x=>sameFinding(x,e))||additions.slice(0,i).some(x=>sameFinding(x,e))))return answer('Ese registro ya está en el borrador.');
   for(const step of plan)if(step.type!=='add')executeCommand(raw,step);
   conversation.remember(plan.at(-1));
   if(!additions.length){respond(plan.at(-1));return}
   const target=inspecting()?selection:null,before=JSON.stringify(draft());
-  const details=additions.map(e=>[e.id,e.kind,e.face].filter(Boolean).join(' ')).join(' · ');
+  const details=additions.map(e=>[e.id,e.kind,e.face||'pieza completa'].join(' ')).join(' · ');
   confirmChange('¿Anotar '+details+'?',null,()=>{
    if(target!==(inspecting()?selection:null)||before!==JSON.stringify(draft()))return report('Cambió el contexto. Repite la orden.');
    for(const entry of additions)executeCommand(raw,{type:'add',entry});
-   report(canSave?'Borrador · '+details:'No se pudo guardar en este navegador.')
+   report(canSave?'Guardado en borrador · '+details:'No se pudo guardar en este navegador.')
   });
   pending.entries=additions;
-  say('Tengo '+additions.map(e=>[e.kind,e.face].filter(Boolean).join(' ')+' en la '+e.id).join(' y ')+'. ¿Lo anoto?')
+  say('Tengo '+additions.map(e=>[e.kind,e.face].filter(Boolean).join(' ')+' en la '+e.id).join(' y ')+'. Di guardar o cancelar.')
  }catch(e){if(query===token)answer(e.message)}
  finally{clearTimeout(timeout);if(query===token)query=null}
 }
@@ -566,7 +584,7 @@ function closePiece(){
 }
 function confirmChange(label,entry,apply){
  const person=pat(),snapshot=JSON.stringify(entry);
- pending={apply,person,entry,snapshot,until:Date.now()+15000,prompt:label+' · Di «Confirmar» o «Cancelar».'};
+ pending={apply,person,entry,snapshot,until:Date.now()+15000,prompt:label+' · Di «'+(entry?'Confirmar':'Guardar')+'» o «Cancelar».'};
  bar.classList.add('pending');
  expiry=setTimeout(()=>{clearPending();report('Se canceló el cambio. El borrador sigue igual.')},15000);
  report(pending.prompt)
@@ -578,6 +596,16 @@ function executeCommand(raw,cmd){
  const {type}=cmd;
  if(type==='stop'){stopVoice();toast('Escucha detenida');return}
  if(type==='cancel'){clearPending();report('Sin cambios');return}
+ if(type==='save'){
+  if(pending?.entries)return executeCommand(raw,{type:'confirm'});
+  if(pending)return report(pending.prompt);
+  if(!current||!$('#kind'))return report('Indica el hallazgo y la pieza antes de guardar.');
+  if(!$('#kind').value)return report('¿Qué registro anoto en la pieza '+current+'? Por ejemplo, «Caries».');
+  const label=[current,$('#kind').value,...$$('.faces input:checked').map(x=>x.value)].join(' ');
+  $('dialog form').requestSubmit();
+  if($('#warn')?.textContent)return report($('#warn').textContent);
+  return report(canSave?'Guardado en borrador · '+label:'No se pudo guardar en este navegador.')
+ }
  if(type==='confirm'){
   const p=pending;clearPending();
   if(!p||Date.now()>p.until||pat()!==p.person||(p.entry&&(!draft().includes(p.entry)||JSON.stringify(p.entry)!==p.snapshot))||dirty)
@@ -656,7 +684,7 @@ function executeCommand(raw,cmd){
  }
  const e=cmd.entry;
  if(!e)return;
- const duplicate=draft().find(x=>e.id?x.id===e.id&&x.kind===e.kind&&x.face===e.face:x.category===e.category&&x.note===e.note);
+ const duplicate=draft().find(x=>e.id?sameFinding(x,e):x.category===e.category&&x.note===e.note);
  if(duplicate)return report('Ya existe en el borrador · '+label(e));
  if(type==='correct'){
   const original=previousEntry;
@@ -667,12 +695,19 @@ function executeCommand(raw,cmd){
   })
  }
  draft().unshift(e);
- changed(e,current&&e.id?e.id:null,label(e)+' · Borrador')
+ changed(e,(current||e.dictated)&&e.id?e.id:null,label(e)+' · Borrador')
 }
 document.addEventListener('pointerdown',()=>{if(whisper.running)editRevision++},true);
 
-dialog.addEventListener('input',()=>{if(inspecting()){editRevision++;dirty=true;clearPending()}});
-function help(){modal('Guía de la consulta','<p class="notice">Prototipo con datos ficticios. Usa solo ejemplos. Los cambios se guardan en este navegador, sin sincronización con otros equipos.</p><h3>Odontograma</h3><p>Las 32 piezas permanentes usan la numeración FDI. D e I corresponden a la derecha e izquierda del paciente. Toca una pieza para ampliarla. Arrastra para girarla o pulsa Aislar pieza para verla sin los dientes vecinos. Las superficies coloreadas son orientativas. Comprueba sus nombres en la ficha antes de guardar. Arrastra para girar. Con zoom, arrastra para desplazar.</p><p>El color muestra el registro más reciente de toda la pieza. Las superficies se detallan en el registro. Las marcas de la visita anterior se conservan como referencia.</p><h3>Control por voz</h3><p>El navegador puede enviar audio a un servicio externo para transcribirlo. Usa únicamente datos ficticios. Al abrir la consulta concede el permiso. Puedes encadenar órdenes desde que se activa el dictado. También puedes escribir órdenes desde el menú del paciente.</p><p>«Muéstrame la pieza veinticuatro»<br>«Selecciona mesial de la pieza 11» · «Desmarca mesial»<br>«Aísla la pieza» · «Gira a la derecha»<br>«Acércate» · «Vista frontal» · «Vista completa»<br>«Arcada superior» · «Ver notas»</p><h3>Registrar y corregir</h3><p>«Pieza 24, caries oclusal» o, con una pieza abierta, «Anota caries oclusal». Para texto libre empieza con «Nota». Comprueba cada borrador. Para cambiar el último dictado de esta sesión, di «Corrige, pieza 24, caries distal». «Quita esto» requiere una pieza abierta. Para confirmar un cambio o eliminación di «Confirmar» o «Cancelar» en 15 segundos.</p><p>«Silencio, Nira» pausa el dictado y cancela las propuestas pendientes. El micrófono sigue activo y el navegador puede procesar audio en un servicio externo. Di «Escucha, Nira» para continuar o «Apaga el micrófono» para detener la captura. Usa solo datos ficticios. Las propuestas de Nira requieren confirmación. Las órdenes no finalizan la consulta.</p><p>Registros por pieza · '+kinds.slice(0,7).join(', ')+'. El modelo es ilustrativo. Revisa siempre los datos antes de cerrar la consulta.</p>')}
+dialog.addEventListener('input',()=>{
+ if(!inspecting())return;
+ editRevision++;
+ // A face chosen by touch belongs to the next dictated finding, just as
+ // a voice selection does. Keep actual edits and free text protected.
+ dirty=!!($('#remove')||$('#kind')?.value||$('#note')?.value);
+ clearPending()
+});
+function help(){modal('Guía de la consulta','<p class="notice">Prototipo con datos ficticios. Usa solo ejemplos. Los cambios se guardan en este navegador, sin sincronización con otros equipos.</p><h3>Odontograma</h3><p>Las 32 piezas permanentes usan la numeración FDI. D e I corresponden a la derecha e izquierda del paciente. Toca una pieza para ampliarla. Arrastra para girarla o pulsa Aislar pieza para verla sin los dientes vecinos. Las superficies coloreadas son orientativas. Comprueba sus nombres en la ficha antes de guardar. Arrastra para girar. Con zoom, arrastra para desplazar.</p><p>Cada cara muestra el color de su último hallazgo. El número indica el último registro de la pieza. Abre la pieza para ver todos los hallazgos y sus visitas anteriores.</p><h3>Control por voz</h3><p>El navegador puede enviar audio a un servicio externo para transcribirlo. Usa únicamente datos ficticios. Al abrir la consulta concede el permiso. Puedes encadenar órdenes desde que se activa el dictado. También puedes escribir órdenes desde el menú del paciente.</p><p>«Muéstrame la pieza veinticuatro»<br>«Selecciona mesial de la pieza 11» · «Desmarca mesial»<br>«Aísla la pieza» · «Gira a la derecha»<br>«Acércate» · «Vista frontal» · «Vista completa»<br>«Arcada superior» · «Ver notas»</p><h3>Registrar y corregir</h3><p>Di «Guarda una caries en mesial de la muela 36». Con la pieza abierta puedes decir «Mesial» y luego «Caries». Revisa la propuesta y di «Guardar» o «Cancelar» en 15 segundos. Para añadir otra cara antes de guardar di «Y oclusal». Para texto libre empieza con «Nota». Comprueba cada borrador. Para cambiar el último dictado de esta sesión, di «Corrige, pieza 24, caries distal». «Quita esto» requiere una pieza abierta. Para confirmar un cambio o eliminación di «Confirmar» o «Cancelar» en 15 segundos.</p><p>«Silencio, Nira» pausa el dictado y cancela las propuestas pendientes. El micrófono sigue activo y el navegador puede procesar audio en un servicio externo. Di «Escucha, Nira» para continuar o «Apaga el micrófono» para detener la captura. Usa solo datos ficticios. Las propuestas de Nira requieren confirmación. Las órdenes no finalizan la consulta.</p><p>Registros por pieza · '+kinds.join(', ')+'. El modelo es ilustrativo. Revisa siempre los datos antes de cerrar la consulta.</p>')}
 $('#help').onclick=help;
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 function underline(){
