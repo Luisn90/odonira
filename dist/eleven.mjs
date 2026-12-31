@@ -2,8 +2,11 @@ import {interpret} from './commands.mjs';
 import {norm} from './parse.mjs';
 
 // Never trust an agent address supplied by an incoming link.
-export async function testAgent(hash){
+export async function testAgent(hash,search=''){
+ const query=new URLSearchParams(search);
+ if(query.has('nira'))hash='#nira='+query.get('nira');
  const id=/^#nira=(agent_[a-zA-Z0-9_-]{5,100})$/.exec(hash)?.[1];
+ if(!id&&/^#nira/i.test(hash))throw Error('Enlace incompleto');
  if(!id)return '';
  const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(id));
  const fingerprint=Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
@@ -20,10 +23,10 @@ export function safeCommand(raw,current){
  return null
 }
 
-export function elevenSession({agentId,state,display,control,transcript,load=()=>import('./eleven-sdk.js')}){
- let generation=0,active=false,session,timer,deadline=0;
+export function elevenSession({agentId,state,display,control,transcript,level,load=()=>import('./eleven-sdk.mjs')}){
+ let generation=0,active=false,session,timer,watch,deadline=0;
  function stop(message){
-  generation++;active=false;clearTimeout(timer);
+  generation++;active=false;clearTimeout(timer);clearTimeout(watch);watch=null;level?.(null);
   const old=session;session=null;
   if(old)void old.endSession().catch(()=>{});
   state(message?'error':'off',message)
@@ -40,10 +43,17 @@ export function elevenSession({agentId,state,display,control,transcript,load=()=
    if(!current())return;
    const call=await Conversation.startSession({
     agentId,connectionType:'webrtc',
+    onVadScore({vadScore}){
+     if(!current()||!session)return;
+     level?.(vadScore);
+     if(vadScore>.55){clearTimeout(watch);watch=setTimeout(()=>{
+      if(current())display('ElevenLabs detectó voz sin devolver texto. Repite «pieza once».')
+     },8000)}
+    },
     clientTools:{control_odonira:async args=>current()&&session?control(args?.orden):'Sesión inactiva'},
     onMessage({role,source,message}){
      if(!current()||!session||!message)return;
-     if((role||source)==='user')transcript(message);
+     if((role||source)==='user'){clearTimeout(watch);watch=null;transcript(message)}
      else display(message)
     },
     onDisconnect(){if(current())stop('Conversación de ElevenLabs finalizada.')},
@@ -55,6 +65,8 @@ export function elevenSession({agentId,state,display,control,transcript,load=()=
    timer=setTimeout(()=>stop('Fin de la prueba de 2 minutos.'),deadline-Date.now())
   }catch(e){
    if(current()&&e?.name==='NotAllowedError')stop('Permite el micrófono en Chrome y vuelve a intentarlo.');
+   else if(current()&&/authentication enabled|401|403/i.test(e?.message))stop('ElevenLabs denegó el acceso. Revisa si Nira es pública y permite odonira.vercel.app.');
+   else if(current()&&/fetch conversation token/i.test(e?.message))stop('ElevenLabs no abrió la sesión. Revisa la conexión y la publicación de Nira.');
    else fail()
   }
  }

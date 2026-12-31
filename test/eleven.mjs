@@ -19,3 +19,5 @@ opts.onMessage({role:'user',message:'confirmar'});
 await opts.clientTools.control_odonira({orden:'vista completa'});
 assert.equal(closed,1);
 assert.deepEqual(calls,['mesial','selecciona mesial']);
+await assert.rejects(testAgent('', '?nira='));
+await assert.rejects(testAgent('', '?nira=agent_untrusted'));

@@ -9,6 +9,6 @@
     "esbuild": "0.28.2"
   },
   "scripts": {
-    "build": "esbuild node_modules/@elevenlabs/client/dist/index.js --bundle --platform=browser --format=esm --minify --outfile=dist/eleven-sdk.js"
+    "build": "esbuild eleven-browser.mjs --bundle --platform=browser --format=esm --minify --outfile=dist/eleven-sdk.mjs && node test/browser-sdk.mjs"
   }
 }

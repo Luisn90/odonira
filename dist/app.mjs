@@ -270,9 +270,17 @@ const wakeSpeech=speechSession({
   if(mode==='error'&&gate.quiet){if(agentId)setVoice('error',message);else whisper.stop(message)}
  }
 });
-const agentId=await testAgent(location.hash).catch(()=>null);
+const initialHash=location.hash;
+const agentId=await testAgent(initialHash,location.search).catch(()=>null);
+window.addEventListener('hashchange',()=>{
+ if(location.hash!==initialHash&&[location.hash,initialHash].some(h=>h.startsWith('#nira=')))location.reload()
+});
 const eleven=elevenSession({
  agentId,state:setVoice,
+ level(score){
+  meterLevel(score===null?null:score/22);
+  if(score!==null)$('#micText').textContent=score>.55?'ElevenLabs · Voz detectada':'Nira · ElevenLabs'
+ },
  display(text){if(!pending&&visible()&&!gate.quiet)report(text.slice(0,140))},
  transcript(text){
   if(!visible()||gate.quiet)return;
@@ -473,7 +481,7 @@ function setVoice(mode,message){
  bar.dataset.mode=mode;bar.classList.remove('has-sound');
  bar.classList.remove('hearing');
  $('#commandForm').hidden=!writing;
- $('#micText').textContent=({active:agentId?'Nira · ElevenLabs':'Nira · Dictado activo',starting:'Activando micrófono…',waiting:'Reconectando',error:'Micrófono inactivo'})[mode]||'';
+ $('#micText').textContent=({active:agentId?'Nira · ElevenLabs':'Nira · Dictado activo',starting:agentId?'Nira · Conectando':'Activando micrófono…',waiting:'Reconectando',error:'Micrófono inactivo'})[mode]||'';
  if(gate.quiet){
   $('#micText').textContent='Nira · En pausa';
   heard.textContent='Micrófono activo · Di «Escucha, Nira»';
