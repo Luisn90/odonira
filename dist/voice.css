@@ -56,3 +56,12 @@
  .inspecting #voice:not([inert])~main #viewer #scene{top:var(--voice-h)}
 }
 @media(prefers-reduced-motion:reduce){#equalizer b,#voice,.listening :is(#detailMic,#voiceToggle){animation:none!important;transition:none!important}}
+#niraStatus{margin-left:auto;color:#4463ad;font-size:.76rem;background:#eaf1ff;padding:4px 9px;border-radius:12px}
+.nira-on #niraStatus{color:#086556;background:#e0f7ec}
+.nira-on #voiceToggle:not([aria-pressed=true]){box-shadow:0 0 0 3px white,0 0 0 5px #a4bcff}
+#voice[data-engine=whisper] #equalizer b{animation:none;transform:scaleY(var(--volume,.18));transition:transform .09s}
+#aiOptions small{display:block;color:#61728a;line-height:1.45}
+#aiOptions .confirm{align-items:start}
+#aiOptions .confirm input{flex:none}
+@media(max-height:580px){#patientMenu{max-height:calc(100dvh - var(--head) - 15px);overflow:auto}}
+#voice.pending #heard{max-height:8.68em}

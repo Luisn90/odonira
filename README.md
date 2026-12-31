@@ -32,7 +32,24 @@ Pulsa el micrófono una vez. Cuando veas «Escuchando», haz una pausa después 
 - «Corrige a distal» modifica el último hallazgo dictado en la sesión. «Quita esto» solicita eliminar un registro del borrador. Ambos cambios requieren «Confirmar» en 15 segundos. «Cancelar» descarta la petición.
 - «Ayuda» muestra ejemplos. «Apaga el micrófono» termina la escucha.
 
-La interpretación se basa en comandos predefinidos. También se pueden probar desde el menú del paciente con «Escribir una orden». Revisa los borradores antes de cerrar la consulta.
+El modo básico usa comandos predefinidos. Prueba «Muéstrame la 24, gírala a la derecha y anota caries oclusal» y después «Confirmar» o «Cancelar». También se pueden probar desde el menú del paciente con «Escribir una orden». Revisa los borradores antes de cerrar la consulta.
+
+## Prueba opcional de Nira con Groq
+
+Solo para una demo con datos ficticios y una organización Groq Free. El servidor estático de Python sirve el modo básico. La prueba con IA requiere la función de Vercel ubicada en `api/nira.mjs`.
+
+1. En [Groq Console](https://console.groq.com/keys), comprueba que la organización esté en el plan Free y crea una clave exclusiva de prueba para Odonira.
+2. En el proyecto de Vercel guarda dos variables sensibles de Production. Usa `GROQ_API_KEY` para la clave de Groq y `ODONIRA_TEST_CODE` para un código privado distinto, largo y aleatorio de 12 a 128 caracteres. No publiques los valores. Vuelve a desplegar después de cualquier cambio.
+3. Abre el menú del paciente y selecciona **Nira · IA**. Elige un modo, escribe únicamente el código privado de prueba, marca la casilla y pulsa **Aplicar**. La comprobación inicial revisa la configuración y el código. La primera petición al proveedor comprueba la clave de Groq. Al recargar se olvida el código y se recupera el modo básico.
+4. Pulsa el micrófono, acepta el permiso y espera «Escuchando». Di «¿Me puedes mostrar la 24, girarla a la derecha y registrar caries oclusal?». Revisa la propuesta y di «Confirmar» o «Cancelar» en 15 segundos. También puedes usar «Escribir una orden» para probar la interpretación sin audio.
+
+El modo híbrido usa la transcripción del navegador. Whisper envía a Groq fragmentos de audio tras las pausas, incluso si se trata de una conversación cercana. Haz una pausa antes de 12 segundos y espera la respuesta antes de la siguiente orden. Usa «Apaga el micrófono» o el botón de parada al terminar.
+
+Ambos modos intentan resolver las órdenes conocidas con reglas locales. Para el resto, el servidor envía la frase y, si existen, la pieza activa y el último hallazgo dictado (pieza, tipo y superficies) a Groq. Las notas libres pueden contener datos sensibles. Evita cualquier información real. La IA propone acciones limitadas y no puede confirmar cambios ni cerrar la consulta. Las notas explícitas se añaden al borrador directamente.
+
+La demo admite 20 solicitudes de transcripción y 20 de interpretación por carga, y hasta ocho por tipo por minuto en cada instancia del servidor. Son límites de prueba, no un control de facturación. La aplicación no puede verificar el plan contratado. Los límites de Groq también aplican. El código compartido no reemplaza la autenticación de usuarios. Para desactivar la integración elimina la clave en Vercel, despliega de nuevo y revoca la clave en Groq.
+
+Ejecuta `node verify-nira.mjs` con Node 22 o superior para verificar el flujo con un proveedor simulado, sin claves ni tráfico externo.
 
 ## Recursos
 
