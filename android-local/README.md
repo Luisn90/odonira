@@ -1,9 +1,15 @@
-# Odonira Local 0.1
+# Odonira Voz 0.2
 
-Prueba para Android 8 o posterior con WebView actualizado. Solo pacientes ficticios. El primer inicio copia el modelo incluido en el espacio de la app. Sin permiso de Internet. Borradores e historial en localStorage de WebView, separados del sitio y sin sincronización. Borrar datos o desinstalar elimina las consultas.
+Demostración offline para Android ARM64, API 26 o posterior y WebView actualizado. Solo pacientes ficticios. Instala en paralelo con la versión 0.1. El borrador y las visitas se guardan en localStorage privado de esta aplicación, sin sincronización ni migración. No hay permiso de Internet. Borrar datos o desinstalar elimina las visitas locales.
 
-Desde Linux x86_64 con Java 21, Python 3, curl, unzip, zip y openssl, ejecutar `bash android-local/build.sh /ruta/privada/de/compilacion` fuera del árbol de fuentes para los artefactos. Usar un directorio nuevo. La primera compilación descarga dependencias y verifica checksums. Conservar test.p12 y pass en privado para actualizaciones. Firma de pruebas.
+En primer plano Vosk detecta los turnos y resuelve órdenes de vocabulario limitado. Si detecta palabras desconocidas o baja confianza se intenta transcribir el audio con Whisper Tiny multilingüe Q5_1. La precisión depende del ruido, el dispositivo y la pronunciación. Las aproximaciones fonéticas pueden fallar. En pausa se mantiene el micrófono para reconocer «escucha Nira». Durante la respuesta de voz se ignora la entrada para evitar eco. Se necesita una voz española instalada sin conexión en Android.
 
-La actividad nativa sirve los recursos locales de dist. adapt.py prepara una copia de app.mjs con un puente a Vosk. El micrófono se suspende al salir. En pausa se mantiene para detectar la reactivación. El vocabulario es limitado y usa aproximaciones fonéticas para palabras ausentes. No sustituye una revisión visual. La voz libre no está validada.
+Qwen2.5 0.5B Q3_K_M clasifica las preguntas y órdenes ambiguas en un conjunto limitado de intenciones. No es chat abierto. Las respuestas son plantillas y datos del borrador. El clasificador no autoriza cambios clínicos. El texto se procesa con las reglas de la aplicación y puede contener errores de transcripción. Revisar la ficha antes del cierre.
 
-Prueba en modo avión con pausas entre órdenes. Decir «pieza once caries mesial», «silencio Nira», «escucha Nira», «pieza treinta y seis fractura distal», «terminar consulta». Comprobar ambos registros en historial al volver a abrir. Verificar permisos, rotación, suspensión y micrófono en un equipo físico antes de distribuir.
+Para ampliar, descargar [Qwen2.5 1.5B Q4_K_M](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf) y elegir el archivo desde el menú del paciente en Ampliar Nira. Se verifica SHA-256 antes de instalar. Se vuelve al modelo pequeño si la inferencia tarda más de 5,5 segundos, hay pocos recursos al inicio o falla el modelo grande.
+
+## Compilación
+
+Linux x86_64 con Java 21, CMake 3.31, Ninja, Android NDK r27c, Python 3, curl, unzip, zip y openssl. Ejecutar `NDK=/ruta/absoluta/android-ndk-r27c bash android-local/prepare.sh /ruta/privada/nueva`. La compilación descarga dependencias y verifica los modelos. Conservar test.p12 y pass en privado. Firma de pruebas. No subir artefactos ni credenciales al repositorio.
+
+Ejecutar `node android-local/test.mjs` para comprobar los turnos simulados. Validar en modo avión los permisos, eco, precisión de las piezas y superficies, consumo, pausa, reanudación, cambio de paciente y cierre antes de distribuir.

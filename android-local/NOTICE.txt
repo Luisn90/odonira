@@ -3,3 +3,6 @@ Vosk Android 0.3.47 (Alpha Cephei), https://github.com/alphacep/vosk-api
 vosk-model-small-es-0.42, AC Technologies LLC, https://alphacephei.com/vosk/models
 JNA 5.13.0, https://github.com/java-native-access/jna
 Apache License 2.0, see LICENSE.txt. Model distributed unmodified.
+Odonira Voz 0.2 · ARM64
+Whisper Tiny Q5_1 (OpenAI, MIT), whisper.cpp v1.7.4 and llama.cpp b4514 (MIT).
+Optional Qwen2.5-1.5B-Instruct Q4_K_M and Qwen2.5-0.5B-Instruct Q3_K_M, Qwen Team, Apache 2.0. Original GGUF files from https://huggingface.co/Qwen.
