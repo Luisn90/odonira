@@ -1,0 +1,5 @@
+Odonira Local, versión de prueba.
+Vosk Android 0.3.47 (Alpha Cephei), https://github.com/alphacep/vosk-api
+vosk-model-small-es-0.42, AC Technologies LLC, https://alphacephei.com/vosk/models
+JNA 5.13.0, https://github.com/java-native-access/jna
+Apache License 2.0, see LICENSE.txt. Model distributed unmodified.

@@ -1,0 +1,120 @@
+[unk]
+no
+silencio mira
+escucha mira
+pausa mira
+mira
+apaga el micrófono
+muéstrame la pieza
+selecciona la pieza
+selecciona el diente
+anota caries en la pieza
+caries
+fractura
+restauración
+ausente
+corona
+implante
+endodoncia
+mesía
+me si al
+distal
+o club sal
+en sí sal
+vestibular
+palatina
+lingual
+cara
+superficie
+de la
+en la
+y
+terminar consulta
+terminar la consulta
+finalizar consulta
+guardar
+cancelar
+deshacer
+vista completa
+vista superior
+acerca
+aleja
+gira a la derecha
+gira a la izquierda
+restablecer
+once
+doce
+trece
+catorce
+quince
+dieciséis
+diecisiete
+dieciocho
+veintiuno
+veintidós
+veintitrés
+veinticuatro
+veinticinco
+veintiséis
+veintisiete
+veintiocho
+treinta
+cuarenta
+uno
+dos
+tres
+cuatro
+cinco
+seis
+siete
+ocho
+caries me si al
+caries mesía al
+caries o club sal
+caries en sí sal
+caries distal
+caries lingual
+caries palatina
+caries vestibular
+fractura me si al
+fractura mesía al
+fractura o club sal
+fractura en sí sal
+fractura distal
+fractura lingual
+fractura palatina
+fractura vestibular
+restauración me si al
+restauración mesía al
+restauración o club sal
+restauración en sí sal
+restauración distal
+restauración lingual
+restauración palatina
+restauración vestibular
+pieza once
+pieza doce
+pieza trece
+pieza catorce
+pieza quince
+pieza dieciséis
+pieza diecisiete
+pieza dieciocho
+pieza veintiuno
+pieza veintidós
+pieza veintitrés
+pieza veinticuatro
+pieza veinticinco
+pieza veintiséis
+pieza veintisiete
+pieza veintiocho
+pieza treinta
+pieza cuarenta
+pieza uno
+pieza dos
+pieza tres
+pieza cuatro
+pieza cinco
+pieza seis
+pieza siete
+pieza ocho
