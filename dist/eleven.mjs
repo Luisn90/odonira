@@ -93,15 +93,15 @@ export function elevenSession({agentId,state,display,control,transcript,level,ac
   if(old)void old.endSession().catch(()=>{});
   state(message?'error':'off',message)
  }
- async function start(retry=false){
+ async function start(retry=false,rtc=false){
   if(active)return;
   const id=++generation;
   if(!retry&&deadline<=Date.now())deadline=0;
-  active=true;state('starting','Permite el micrófono · Solo datos ficticios');
+  active=true;state('starting',rtc?'Probando WebRTC tras el corte de WebSocket…':'Permite el micrófono · Solo datos ficticios');
   const current=()=>id===generation;
   const fail=(reason,context)=>{
    if(!current())return;
-   const code=[reason?.name,reason?.message||reason,reason?.closeReason,reason?.context?.code,context?.code,context?.message,context?.closeReason].join(' ');
+   const code=[reason?.name,reason?.message||reason,reason?.closeReason,reason?.context?.code,context?.errorType,context?.code,context?.message,context?.closeReason].join(' ');
    if(/NotAllowedError|Permission denied/i.test(code))return stop('Permite el micrófono en Chrome y vuelve a intentarlo.');
    if(/NotFoundError|NotReadableError|TrackStartError/i.test(code))return stop('No se pudo abrir el micrófono. Revisa la entrada de audio de Chrome.');
    if(/authentication|unauthorized|allowlist|401|403/i.test(code))return stop('ElevenLabs denegó el acceso. Revisa la publicación y el dominio del agente.');
@@ -118,14 +118,15 @@ export function elevenSession({agentId,state,display,control,transcript,level,ac
     timer=setTimeout(()=>{
      if(token!==generation)return;
      active=false;
-     void start(true)
+     void start(true,!old&&(close===1006||/socket error/i.test(code)))
     },1200);
-    state('waiting','Conexión interrumpida'+detail+'. Espera a que aparezca «Escuchando» y repite la última orden si falta.');
+    state('waiting',(old?'Dictado interrumpido':'No se abrió la sesión')+detail+'. Espera a que aparezca «Escuchando» y repite la última orden si falta.');
     return
    }
+   if(rtc)return stop('WebSocket interrumpido. WebRTC '+(session?'se desconectó':'no pudo iniciar')+detail+'. Prueba otra red.');
    stop('No se pudo conectar con ElevenLabs'+detail+'. Revisa el registro y vuelve a activar el micrófono.')
   };
-  timer=setTimeout(()=>{if(current())stop('No se inició el audio en 20 s. Comprueba el permiso y pulsa el micrófono para reintentar.')},20000);
+  timer=setTimeout(()=>{if(current())stop(rtc?'WebRTC no conectó en 20 s después del corte de WebSocket. Prueba otra red.':'No se inició el audio en 20 s. Comprueba el permiso y pulsa el micrófono para reintentar.')},20000);
   quietReply=false;
   const turns=voiceTurns({control,transcript:text=>{quiet(false);return transcript(text)}});
   let connectedAt=0,lastPacket=0,lastSound=0,firstSound=0,frames=0;
@@ -142,6 +143,13 @@ export function elevenSession({agentId,state,display,control,transcript,level,ac
   function monitor(){
    if(!current()||!session)return;
    const now=Date.now();
+   // WebRTC carries microphone audio outside the SDK message stream.
+   if(rtc){
+    const rms=(session.getInputVolume?.()||0)/5;
+    level?.(rms);
+    show(speaking&&!quietReply?'speaking':rms>.007?'input':'ready');
+    return
+   }
    if(now-(lastPacket||connectedAt)>5500)return stop('El micrófono dejó de enviar audio. Pulsa el micrófono para reconectar.');
    if(!lastPacket)return;
    show(speaking&&!quietReply?'speaking':now-lastSound<420?'input':'ready');
@@ -158,7 +166,7 @@ export function elevenSession({agentId,state,display,control,transcript,level,ac
    const {Conversation}=await load();
    if(!current())return;
    const call=await Conversation.startSession({
-    agentId,connectionType:'websocket',inputChunkDurationMs:50,
+    agentId,connectionType:rtc?'webrtc':'websocket',inputChunkDurationMs:50,
     onConversationMetadata(meta){pcm=!meta.user_input_audio_format||meta.user_input_audio_format.startsWith('pcm_')},
     onOutgoingEvent(event){
      if(!current()||!event.user_audio_chunk)return;

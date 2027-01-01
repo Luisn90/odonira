@@ -1,4 +1,4 @@
-import {pairedAgent,elevenSession,safeCommand,prohibited} from './eleven.mjs?v=voice7';
+import {pairedAgent,elevenSession,safeCommand,prohibited} from './eleven.mjs?v=voice8';
 import {handsFree} from './handsfree.mjs?v=4';
 import {voiceGate} from './voice-gate.mjs';
 import {monitorInput} from './input-meter.mjs';

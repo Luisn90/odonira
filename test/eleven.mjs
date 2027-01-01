@@ -91,6 +91,7 @@ assert.equal(states.at(-1)[0],'waiting');
 calls[0].onMessage({role:'user',message:'late'});
 await new Promise(r=>setTimeout(r,1300));
 assert.equal(calls.length,2);
+assert.equal(calls[1].connectionType,'websocket');
 calls[1].onMessage({role:'user',message:'pieza once'});
 assert.deepEqual(heard,['pieza once']);
 calls[1].onDisconnect(drop);
@@ -104,4 +105,18 @@ calls[3].onDisconnect(drop);
 recovery.stop();
 await new Promise(r=>setTimeout(r,1300));
 assert.equal(calls.length,4);
+}
+{
+ const transports=[];
+ const startup=elevenSession({agentId:'agent_demo',state(){},load:async()=>({Conversation:{
+  async startSession(o){
+   transports.push(o.connectionType);
+   if(transports.length===1)throw Object.assign(Error(),{closeCode:1006});
+   return {async endSession(){}}
+  }
+ }})});
+ await startup.start();
+ await new Promise(resolve=>setTimeout(resolve,1300));
+ assert.deepEqual(transports,['websocket','webrtc']);
+ startup.stop()
 }
