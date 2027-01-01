@@ -74,3 +74,34 @@ await opening;
 assert.equal(ended,1);
 assert.deepEqual(early,[]);
 console.log('OK · canal de voz, orden directa, eventos duplicados, protección de propuestas y cancelación temprana')
+
+{
+const calls=[],states=[],heard=[];
+const recovery=elevenSession({
+ agentId:'agent_demo',state:(...args)=>states.push(args),
+ transcript:t=>heard.push(t),display(){},
+ load:async()=>({Conversation:{async startSession(options){
+  calls.push(options);return {async endSession(){}}
+ }}})
+});
+await recovery.start();
+const drop={reason:'error',closeCode:1006};
+calls[0].onDisconnect(drop);
+assert.equal(states.at(-1)[0],'waiting');
+calls[0].onMessage({role:'user',message:'late'});
+await new Promise(r=>setTimeout(r,1300));
+assert.equal(calls.length,2);
+calls[1].onMessage({role:'user',message:'pieza once'});
+assert.deepEqual(heard,['pieza once']);
+calls[1].onDisconnect(drop);
+assert.equal(states.at(-1)[0],'error');
+assert.match(states.at(-1)[1],/1006/);
+await recovery.start();
+calls[2].onError('error',{message:'quota exceeded'});
+assert.match(states.at(-1)[1],/cuota/);
+await recovery.start();
+calls[3].onDisconnect(drop);
+recovery.stop();
+await new Promise(r=>setTimeout(r,1300));
+assert.equal(calls.length,4);
+}

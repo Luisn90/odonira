@@ -93,20 +93,37 @@ export function elevenSession({agentId,state,display,control,transcript,level,ac
   if(old)void old.endSession().catch(()=>{});
   state(message?'error':'off',message)
  }
- async function start(){
+ async function start(retry=false){
   if(active)return;
   const id=++generation;
+  if(!retry&&deadline<=Date.now())deadline=0;
   active=true;state('starting','Permite el micrófono · Solo datos ficticios');
   const current=()=>id===generation;
   const fail=(reason,context)=>{
    if(!current())return;
-   const code=[reason?.name,reason?.message||reason,reason?.closeReason,context?.code].join(' ');
+   const code=[reason?.name,reason?.message||reason,reason?.closeReason,reason?.context?.code,context?.code,context?.message,context?.closeReason].join(' ');
    if(/NotAllowedError|Permission denied/i.test(code))return stop('Permite el micrófono en Chrome y vuelve a intentarlo.');
    if(/NotFoundError|NotReadableError|TrackStartError/i.test(code))return stop('No se pudo abrir el micrófono. Revisa la entrada de audio de Chrome.');
    if(/authentication|unauthorized|allowlist|401|403/i.test(code))return stop('ElevenLabs denegó el acceso. Revisa la publicación y el dominio del agente.');
    if(/quota|credit|limit|429/i.test(code))return stop('ElevenLabs rechazó la sesión por un límite de uso. Revisa la cuota.');
    if(context?.clientToolName)return display('Nira recibió la orden pero no pudo ejecutarla. Revisa la ficha.');
-   stop('No se pudo mantener la conexión de voz con ElevenLabs. Revisa la red y vuelve a intentarlo.')
+   const close=Number(reason?.closeCode??context?.closeCode);
+   const detail=Number.isInteger(close)&&close>=1000&&close<=4999?' ('+close+')':'';
+   if(close===1008)return stop('ElevenLabs rechazó la sesión (1008). Revisa las restricciones del agente.');
+   // Only retry once, within the original time budget. Ignore late events.
+   if(!retry&&(!deadline||deadline-Date.now()>3000)){
+    const token=++generation, old=session;
+    session=null;clearTimeout(timer);clearInterval(watch);level?.(null);
+    if(old)void old.endSession().catch(()=>{});
+    timer=setTimeout(()=>{
+     if(token!==generation)return;
+     active=false;
+     void start(true)
+    },1200);
+    state('waiting','Conexión interrumpida'+detail+'. Espera a que aparezca «Escuchando» y repite la última orden si falta.');
+    return
+   }
+   stop('No se pudo conectar con ElevenLabs'+detail+'. Revisa el registro y vuelve a activar el micrófono.')
   };
   timer=setTimeout(()=>{if(current())stop('No se inició el audio en 20 s. Comprueba el permiso y pulsa el micrófono para reintentar.')},20000);
   quietReply=false;
@@ -177,6 +194,7 @@ export function elevenSession({agentId,state,display,control,transcript,level,ac
    session=call;clearTimeout(timer);connectedAt=Date.now();
    state('active');show('opening');
    watch=setInterval(monitor,150);
+   if(retry&&deadline&&deadline<=connectedAt)return stop('Fin de la prueba de 2 minutos.');
    if(deadline<=connectedAt)deadline=connectedAt+120000;
    timer=setTimeout(()=>stop('Fin de la prueba de 2 minutos. Pulsa el micrófono para otra sesión.'),deadline-connectedAt);
    for(const event of early.splice(0))deliver(event)
