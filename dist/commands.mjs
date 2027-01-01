@@ -31,6 +31,7 @@ export function interpret(raw,selected=null,last=null){
  const phrase=raw.trim().replace(/^hola[, ]+(?=nira\b)/i,'').replace(/^(?:oye\s+)?(?:nira|moli|molly|moly|odonira)\b[\s,.:!?]*/i,'')
   .replace(/^(?:por favor|porfa)[, ]+/i,'').replace(/[, ]+(?:por favor|porfa)[.!?]*$/i,'').trim();
  const s=clean(phrase);
+ if(/^(?:termina|terminar|finaliza|finalizar|cierra|cerrar) (?:la )?consulta$/.test(s))return {type:'finish'};
  const surface=surfaceCommand(s,selected);
  if(surface)return surface;
  if(/^(?:(?:para|deten|detener|pausa|pausar|termina|apaga|apagar|desactiva|desactivar|silencia|cierra)(?: el)? (?:dictado|microfono|micro|control por voz)|deja de escuchar|terminar dictado|para de escuchar|silencio)$/.test(s))return {type:'stop'};

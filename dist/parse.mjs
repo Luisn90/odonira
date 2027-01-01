@@ -12,6 +12,9 @@ for(let n of nums){
 }
 const numbers=Object.keys(names).sort((a,b)=>b.length-a.length);
 const spokenNumber=new RegExp('\\b(?:'+numbers.join('|')+')\\b','g');
+export function numericTeeth(text){
+ return text.replace(spokenNumber,n=>String(names[n]))
+}
 const kindWords=new Map(kinds.map(kind=>[norm(kind),kind]));
 const faceWords=new Map(faces.map(face=>[norm(face),face]));
 export function normalizeDental(text){

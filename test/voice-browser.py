@@ -136,14 +136,16 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     print('OK · selección de 24 y 11, mesial, zoom sin duplicar, segunda orden de zoom')
 
     say('Anota caries.', 6)
-    wait_for(lambda: 'Guardar' in heard.text_content())
-    assert '11 Caries Mesial' in heard.text_content()
-    tool('confirmar', 6)
-    wait_for(lambda: len(results) == 3)
-    assert page.locator('#count').text_content() == '3'
-    say('Confirmar.', 7)
-    wait_for(lambda: page.locator('#count').text_content() == '4')
+    wait_for(lambda: '11 Caries Mesial' in heard.text_content())
+    assert page.locator('#count').text_content() == '4'
     assert 'CariesMesial' in page.locator('#entries .entry').first.text_content()
+    assert not page.locator('#voice.pending').count()
+    tool('Anota caries mesial', 6)
+    wait_for(lambda: len(results) == 3)
+    assert 'Guardado' in results[-1]['result']
+    event('agent_response', {'agent_response': '¿Lo guardo?', 'event_id': 6})
+    page.wait_for_timeout(120)
+    assert '11 Caries Mesial' in heard.text_content()
 
     def patient():
         return page.evaluate('''() => {
@@ -162,12 +164,6 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     check_voice('36 Caries Mesial')
     tool('Guarda una caries mesial en la pieza 36', 8)
     wait_for(lambda: len(results) == 4)
-    assert 'Guardar' in results[-1]['result']
-    assert records(patient()['draft'], 36) == [('Fractura', '')]
-    say('Sí, guárdalo.', 9)
-    check_voice('Guardado en borrador · 36 Caries Mesial')
-    tool('guardar', 9)
-    wait_for(lambda: len(results) == 5)
     assert 'Guardado' in results[-1]['result']
     assert records(patient()['draft'], 36) == [('Caries', 'Mesial'), ('Fractura', '')]
     say('Guarda una caries mesial.', 10)
@@ -178,18 +174,12 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     say('En esa misma muelita deja la resina por el lado distal.', 11)
     check_voice('Oí')
     tool('Guarda una restauración en la cara distal de la 36', 11)
-    check_voice('36 Restauración Distal')
-    say('Guardar.', 12)
     check_voice('Guardado en borrador · 36 Restauración Distal')
-    say('Agrega otra carie en oclusal.', 13)
-    check_voice('36 Caries Oclusal')
-    say('No lo guardes.', 14)
+    say('No anotes carie oclusal.', 13)
     check_voice('Sin cambios')
     say('Guarda una caries en la cara incisal de la pieza 36.', 15)
     check_voice('no está disponible')
     say('Guarda fractura en mesial.', 16)
-    check_voice('36 Fractura Mesial')
-    say('Guarda.', 17)
     check_voice('Guardado en borrador · 36 Fractura Mesial')
     on_36 = [('Fractura', 'Mesial'), ('Restauración', 'Distal'), ('Caries', 'Mesial'), ('Fractura', '')]
     assert records(patient()['draft'], 36) == on_36
@@ -203,16 +193,12 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     say('La veintiséis.', 20)
     check_voice('26 Caries Mesial')
     say('No, era oclusal.', 21)
-    check_voice('26 Caries Oclusal')
-    say('Confirmar.', 22)
-    check_voice('Guardado en borrador · 26 Caries Oclusal')
+    check_voice('Corregido · Pieza 26 · Caries · Oclusal')
     assert records(patient()['draft'], 26) == [('Caries', 'Oclusal')]
     assert not page.evaluate('!!window.touched')
     say('Muéstrame la pieza 17.', 23)
     page.locator('.faces label').get_by_text('Mesial', exact=True).first.click()
     say('Guarda una carie.', 24)
-    check_voice('17 Caries Mesial')
-    say('Guardar.', 25)
     check_voice('Guardado en borrador · 17 Caries Mesial')
     assert records(patient()['draft'], 17) == [('Caries', 'Mesial')]
     say('Muéstrame la pieza 18.', 26)
@@ -222,6 +208,9 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     check_voice('Distal · 18')
     say('Guarda otra carie en la 11.', 28)
     check_voice('Termina la edición')
+    say('Terminar consulta.', 281)
+    check_voice('antes de cerrar')
+    assert not patient()['visits']
     say('Guardar.', 29)
     check_voice('Guardado en borrador · 18 Fractura Distal')
     assert patient()['draft'][0]['note'] == 'Prueba local'
@@ -230,11 +219,9 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     say('Anota una caries en la 37.', 30)
     check_voice('37 Caries pieza completa')
     say('En mesia.', 31)
-    check_voice('37 Caries Mesial')
+    check_voice('37 · Caries · Mesial')
     say('Y oclusal.', 32)
-    check_voice('37 Caries Mesial, Oclusal')
-    say('Guardar.', 33)
-    check_voice('Guardado en borrador · 37 Caries Mesial, Oclusal')
+    check_voice('37 · Caries · Mesial, Oclusal')
     assert records(patient()['draft'], 37) == [('Caries', 'Mesial, Oclusal')]
     say('Silencio Nira.', 34)
     wait_for(lambda: 'En pausa' in page.locator('#micText').text_content())
@@ -245,18 +232,44 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     page.locator('#stopVoice').click()
     wait_for(lambda: len(closed) == 2)
     assert not errors, errors
-    print('OK · confirmación solo por la transcripción del usuario, pausa, regreso y apagado')
+    print('OK · caras dictadas por partes sin confirmar, pausa, regreso y apagado')
 
     page.reload()
     wait_for(lambda: len(channels) == 4 and 'Escuchando' in page.locator('#micText').text_content())
-    page.locator('#stopVoice').click()
     assert records(patient()['draft'], 36) == on_36
     assert page.locator('#entries [data-piece="36"]').count() == 4
-    page.locator('#finish').click()
-    page.locator('dialog .confirm input').check()
-    page.locator('dialog .primary').click()
+    before = len(patient()['draft'])
+    say('Pieza 46 caries mesial y oclusal, restauración distal y pieza once fractura incisal.', 35)
+    check_voice('3 registros')
+    assert records(patient()['draft'], 46) == [('Restauración', 'Distal'), ('Caries', 'Mesial, Oclusal')]
+    assert records(patient()['draft'], 11) == [('Fractura', 'Incisal'), ('Caries', 'Mesial')]
+    say('Pieza 46 caries mesial y oclusal, pieza 21 caries distal.', 36)
+    check_voice('21 Caries Distal')
+    assert len(patient()['draft']) == before + 4
+    say('Pieza 45 caries mesial y pieza 11 caries oclusal.', 37)
+    check_voice('No se anotó la serie')
+    assert len(patient()['draft']) == before + 4
+    say('Nota, control de prueba.', 38)
+    wait_for(lambda: len(patient()['draft']) == before + 5)
+    assert 'control de prueba' in patient()['draft'][0]['note']
+    say('No quiero terminar consulta.', 39)
+    check_voice('Sin cambios')
+    say('Muy bien.', 40)
+    check_voice('Oí')
+    tool('terminar consulta', 40)
+    check_voice('No entendí')
+    assert not patient()['visits']
+    page.evaluate("() => {window.originalSet = Storage.prototype.setItem; Storage.prototype.setItem = () => { throw Error('full') }}")
+    say('Terminar consulta.', 41)
+    check_voice('El borrador sigue abierto')
+    assert not patient()['visits'] and len(patient()['draft']) == before + 5
+    page.evaluate('() => {Storage.prototype.setItem=window.originalSet}')
+    say('Nira, terminar consulta.', 42)
     wait_for(lambda: len(patient()['visits']) == 1)
     assert patient()['draft'] == []
+    assert not page.evaluate('!!window.touched')
+    assert len(patient()['visits'][0]['entries']) == before + 5
+    assert page.locator('#voice').get_attribute('data-mode') == 'off'
     assert records(patient()['visits'][0]['entries'], 36) == on_36
     page.locator('dialog').wait_for(state='hidden')
     page.locator('.num[data-id="36"]').click()
@@ -275,4 +288,21 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     assert patient()['draft'] == [] and patient()['visits'] == []
     assert not errors, errors
     print('OK · recarga, cierre de visita, historial, odontograma y separación de pacientes')
+    # Native continuous recognition can deliver the whole visit in one callback.
+    page.evaluate("localStorage.removeItem('odonira.nira.v1')")
+    page.reload()
+    page.wait_for_function('!!window.wake')
+    page.evaluate("""() => window.wake.onresult({results:[
+        'Pieza 35 caries mesial', 'Fractura distal',
+        'Pieza 12 caries incisal, pieza 24 restauración oclusal',
+        'Terminar consulta', 'Caries mesial en la 16'
+    ].map(transcript => Object.assign([{transcript}],{isFinal:true}))})""")
+    wait_for(lambda: len(patient()['visits']) == 1)
+    closed_visit = patient()['visits'][0]['entries']
+    assert len(closed_visit) == 4 and not patient()['draft']
+    assert records(closed_visit, 35) == [('Fractura', 'Distal'), ('Caries', 'Mesial')]
+    assert records(closed_visit, 12) == [('Caries', 'Incisal')]
+    assert records(closed_visit, 24) == [('Restauración', 'Oclusal')]
+    assert not page.evaluate('!!window.touched') and not errors, errors
+    print('OK · dictado continuo del navegador, cuatro registros y cierre sin clic')
     browser.close()

@@ -1,5 +1,5 @@
 import {localPlan} from './nira-plan.mjs';
-import {interpret} from './commands.mjs';
+import {readOrder} from './dictation.mjs';
 import {norm} from './parse.mjs';
 
 // Never trust an agent address supplied by an incoming link.
@@ -34,9 +34,10 @@ export async function pairedAgent({hash,search,pathname},storage){
 const allowed=new Set(['focus','surface','turn','front','zoom','view','reset','isolate','back','tab','help','closeHelp']);
 export const prohibited=/\b(no|nunca|sin|borra|elimina|confirma|confirmar|deshaz|descarta|niega|posible|quizas|duda|posiblemente|probable|sospecha)\b/;
 export function safeCommand(raw,current){
- if(typeof raw!=='string'||raw.length>240||prohibited.test(norm(raw)))return null;
- const cmd=interpret(raw,current);
- if(cmd.finding)return null;
+ if(typeof raw!=='string'||raw.length>600||prohibited.test(norm(raw)))return null;
+ const cmd=readOrder(raw,current);
+ if(cmd.finding||cmd.finish)return null;
+ if(cmd.type==='batch')return cmd;
  if(allowed.has(cmd.type))return cmd;
  if(cmd.type==='add'&&cmd.entry.id&&cmd.entry.kind&&!cmd.entry.note)return cmd;
  // Only dispatch compound instructions that our local parser validated in full.
@@ -56,11 +57,12 @@ export function voiceTurns({transcript,control,now=Date.now}){
     if(seen.has(eventId))return;
     seen.add(eventId)
    }
-   turn={time:now(),result:transcript(text)}
+   turn={time:now(),text,result:transcript(text)}
   },
   tool(raw){
-   if(turn&&now()-turn.time<10000&&turn.result)return turn.result;
-   return control(raw)
+   const recent=turn&&now()-turn.time<10000?turn:null;
+   if(recent?.result)return recent.result;
+   return control(raw,recent?.text)
   }
  }
 }
@@ -79,6 +81,12 @@ export function pcmLevel(chunk){
 
 export function elevenSession({agentId,state,display,control,transcript,level,activity,load=()=>import('./eleven-sdk.mjs')}){
  let generation=0,active=false,session,timer,watch,deadline=0;
+ let quietReply=false;
+ function quiet(value){
+  if(!session||value===quietReply)return;
+  quietReply=value;
+  session.setVolume?.({volume:value?0:1})
+ }
  function stop(message){
   generation++;active=false;clearTimeout(timer);clearInterval(watch);level?.(null);
   const old=session;session=null;
@@ -101,7 +109,8 @@ export function elevenSession({agentId,state,display,control,transcript,level,ac
    stop('No se pudo mantener la conexión de voz con ElevenLabs. Revisa la red y vuelve a intentarlo.')
   };
   timer=setTimeout(()=>{if(current())stop('No se inició el audio en 20 s. Comprueba el permiso y pulsa el micrófono para reintentar.')},20000);
-  const turns=voiceTurns({control,transcript});
+  quietReply=false;
+  const turns=voiceTurns({control,transcript:text=>{quiet(false);return transcript(text)}});
   let connectedAt=0,lastPacket=0,lastSound=0,firstSound=0,frames=0;
   let speaking=false,pcm=true,phase='',notice=false,answered=false;
   const early=[];
@@ -111,15 +120,15 @@ export function elevenSession({agentId,state,display,control,transcript,level,ac
    if(!current())return;
    if((role||source)==='user'){
     received();turns.user(message,event_id)
-   }else display(message)
+   }else if(!quietReply)display(message)
   }
   function monitor(){
    if(!current()||!session)return;
    const now=Date.now();
    if(now-(lastPacket||connectedAt)>5500)return stop('El micrófono dejó de enviar audio. Pulsa el micrófono para reconectar.');
    if(!lastPacket)return;
-   show(speaking?'speaking':now-lastSound<420?'input':'ready');
-   if(speaking||notice)return;
+   show(speaking&&!quietReply?'speaking':now-lastSound<420?'input':'ready');
+   if(speaking&&!quietReply||notice)return;
    if(!lastSound&&!answered&&now-connectedAt>9000){
     notice=true;
     display('El micrófono envía silencio. Revisa qué entrada de audio usa Chrome.')
@@ -173,5 +182,5 @@ export function elevenSession({agentId,state,display,control,transcript,level,ac
    for(const event of early.splice(0))deliver(event)
   }catch(e){fail(e)}
  }
- return {get running(){return active},start,stop}
+ return {get running(){return active},start,stop,quietReply:()=>quiet(true)}
 }

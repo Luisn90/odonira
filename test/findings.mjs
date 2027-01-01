@@ -45,12 +45,10 @@ const d=dialogue();
 assert.match(d.read('guarda una carie en mesia de una muela',null,null,[]).message,/pieza.*caries mesial/);
 const item=d.read('la treinta y seis',null,null,[]).entry;
 assert.deepEqual([item.id,item.kind,item.face],[36,'Caries','Mesial']);
-assert.equal(d.read('Sí, guárdalo',36,null,[],[item]).type,'confirm');
-assert.equal(d.read('No lo guardes',36,null,[],[item]).type,'cancel');
-assert.equal(d.read('No, era distal',36,null,[],[item]).entry.face,'Distal');
-assert.equal(d.read('Y oclusal',36,null,[],[item]).entry.face,'Mesial, Oclusal');
-assert.equal(d.read('Guarda en mesia',null,null,[],[{...item,face:''}]).entry.face,'Mesial');
-assert.equal(d.read('Incisal',36,null,[],[item]).type,'cancel');
+assert.equal(d.read('No, era distal',36,item,[]).entry.face,'Distal');
+assert.equal(d.read('Y oclusal',36,item,[]).entry.face,'Mesial, Oclusal');
+assert.equal(d.read('Guarda en mesia',36,{...item,face:''},[]).entry.face,'Mesial');
+assert.match(d.read('Y incisal',36,item,[]).message,/superficie/);
 assert.match(d.read('Caries mesial de la 19',36,null,[]).message,/FDI/);
 assert.match(d.read('Caries incisal de la 36',36,null,[]).message,/superficie/);
 

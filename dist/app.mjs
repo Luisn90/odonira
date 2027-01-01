@@ -1,4 +1,4 @@
-import {pairedAgent,elevenSession,safeCommand,prohibited} from './eleven.mjs?v=voice5';
+import {pairedAgent,elevenSession,safeCommand,prohibited} from './eleven.mjs?v=voice6';
 import {handsFree} from './handsfree.mjs?v=4';
 import {voiceGate} from './voice-gate.mjs';
 import {monitorInput} from './input-meter.mjs';
@@ -7,7 +7,7 @@ import {trial} from './nira.mjs';
 import {localPlan,validatePlan} from './nira-plan.mjs';
 import {whisperSession} from './nira-audio.mjs';
 import {createAssistant} from './moli.mjs';
-import {interpret} from './commands.mjs';
+import {readOrder,groundedFinding} from './dictation.mjs';
 import {speechSession} from './speech.mjs';
 import {turn,zoom,camera,interact,updateChart,reset,examine,returnToChart,surfacePreview} from './viewer.mjs';
 import {render} from './model.mjs';
@@ -197,16 +197,32 @@ $('#patients').onclick=patients;
 
 $('#background').onclick=()=>modal('Antecedentes','<p>'+esc(pat().name)+' · Ficha de prueba</p>'+['Historia médica y dental','Alergias','Medicación actual'].map((s,i)=>'<label>'+s+'<textarea class="bg" maxlength="1000" placeholder="Sin registrar">'+esc(pat().bg[i])+'</textarea></label>').join(''),()=>{pat().bg=$$('.bg').map(x=>x.value.trim());dismissModal();save();toast('Antecedentes actualizados')});
 function summary(entries){return entries.map(e=>{let [a,b]=display(e);return '<h3>'+esc(a)+'</h3><p>'+esc(b)+'</p>'}).join('')}
+function finishVisit(){
+ const p=pat(),count=p.draft.length;
+ const fail=msg=>{if(bar.inert)toast(msg);else report(msg);return msg};
+ if(dirty||query)return fail('Termina la edición en curso antes de cerrar la consulta.');
+ if(!count)return fail('No hay registros para cerrar la consulta.');
+ if(p.draft.some(e=>e.category===7))return fail('Hay notas por revisar. Corrígelas antes de cerrar la consulta.');
+ const marks=chart(p.visits,p.draft,tints).latest;
+ const visit={entries:p.draft,bg:[...p.bg],date:new Date().toLocaleString('es-VE'),marks};
+ p.visits.unshift(visit);p.draft=[];
+ save();
+ if(!canSave){
+  p.draft=p.visits.shift().entries;
+  return fail('No se pudo cerrar la consulta. El borrador sigue abierto.')
+ }
+ tab=0;list();request();
+ hands.finish();
+ if(!bar.inert)setVoice('off');
+ dismissModal();
+ const message='Consulta guardada · '+count+(count===1?' registro':' registros')+' · '+p.name;
+ toast(message);
+ return message
+}
 $('#finish').onclick=()=>{
  if(!draft().length)return toast('Agrega un registro para finalizar la consulta.');
  let unresolved=draft().some(e=>e.category===7);
- modal('Revisar consulta','<p>'+esc(pat().name)+' · HC '+pat().hc+'</p><div class="notice">'+(unresolved?'Hay dictados sin clasificar. Corrígelos en Notas clínicas antes de finalizar.':'Revisa las piezas, las caras y las notas. Al confirmar se guardará una copia local de esta visita y se abrirá un nuevo borrador.')+'</div>'+summary(draft())+(unresolved?'<div class="actions"><button id="resolve" type="button" class="primary">Revisar notas</button></div>':'<label class="confirm"><input type="checkbox" required> He revisado el registro de prueba.</label>'),unresolved?null:()=>{
- let p=pat(),marks={...p.visits[0]?.marks};
- for(let e of [...draft()].reverse())if(e.id)marks[e.id]=kinds.indexOf(e.kind);
- p.visits.unshift({entries:p.draft,bg:[...p.bg],date:new Date().toLocaleString('es-VE'),marks});p.draft=[];tab=0;refresh();
- if(!canSave){p.draft=p.visits.shift().entries;list();request();return}
- hands.finish();dismissModal();toast('Consulta guardada en el historial de '+p.name)
- },'Confirmar y cerrar');
+ modal('Revisar consulta','<p>'+esc(pat().name)+' · HC '+pat().hc+'</p><div class="notice">'+(unresolved?'Hay dictados sin clasificar. Corrígelos en Notas clínicas antes de finalizar.':'Revisa las piezas, las caras y las notas. Al confirmar se guardará una copia local de esta visita y se abrirá un nuevo borrador.')+'</div>'+summary(draft())+(unresolved?'<div class="actions"><button id="resolve" type="button" class="primary">Revisar notas</button></div>':'<label class="confirm"><input type="checkbox" required> He revisado el registro de prueba.</label>'),unresolved?null:finishVisit,'Confirmar y cerrar');
  if(unresolved)$('#resolve').onclick=()=>{dismissModal();tab=1;list()}
 };
 $('#history').onclick=()=>{
@@ -219,7 +235,7 @@ $('#history').onclick=()=>{
 };
 // Voice and typed commands use the same dispatcher and the active patient's draft.
 const bar=$('#voice'),heard=$('#heard'),input=$('#commandText');
-let editRevision=0,pending=null,expiry,feedbackTimer,previousEntry=null,dirty=false;
+let lastWrite=0,editRevision=0,pending=null,expiry,feedbackTimer,previousEntry=null,dirty=false;
 const inspecting=()=>dialog.open&&dialog.classList.contains('editor')&&!dialog.classList.contains('leaving');
 const visible=()=>!document.hidden&&(!dialog.open||inspecting()||dialog.classList.contains('leaving'));
 const ai=trial(),conversation=dialogue();
@@ -289,12 +305,17 @@ function runNiraCommand(raw,cmd){
   report('No entendí la orden. Di «Muéstrame la pieza once».');
   return 'Orden no ejecutada. Pide aclaración.'
  }
- if(cmd.type==='add'||cmd.type==='unknown'){
-  // Propose only. The agent cannot confirm its own clinical changes.
-  return route(raw,null,false,cmd).then(()=>pending?.prompt||heard.textContent)
+ if(['add','batch','unknown'].includes(cmd.type)){
+  return route(raw,null,false,cmd).then(()=>heard.textContent)
  }
  executeCommand(raw,cmd);
  return heard.textContent
+}
+function contextFor(raw){
+ // Don't extend an earlier finding once a new form is open.
+ if(!previousEntry?.id||!draft().includes(previousEntry))return null;
+ const correcting=/\b(?:era|quise decir|equivoque|cambialo|corrige)\b/.test(norm(raw));
+ return correcting||inspecting()&&!$('#kind')&&Date.now()-lastWrite<20000?previousEntry:null
 }
 bar.dataset.engine=agentId?'eleven':'browser';
 const eleven=elevenSession({
@@ -309,51 +330,56 @@ const eleven=elevenSession({
   if(!visible()||gate.quiet)return 'Escucha suspendida.';
   const raw=text.replace(/[¿?¡!]/g,'').trim();
   const current=inspecting()?selection:null;
-  const cmd=interpret(raw,current,previousEntry);
+  const cmd=readOrder(raw,current,previousEntry);
   const words=norm(raw).replace(/[.,;:]/g,' ').replace(/\s+/g,' ').trim();
   if(cmd.type==='stop'||/^(?:oye )?(?:silencio nira|nira silencio|pausa nira|nira pausa)(?: por favor)?$/.test(words)){
    void route(raw);
    return 'Escucha detenida.'
   }
+  if(cmd.type==='finish')return finishVisit();
   if(pending){
-   const reply=pending.entries&&conversation.read(raw,current,previousEntry,draft(),pending.entries);
-   if(reply?.type==='cancel'&&reply.message){
-    clearPending();report(reply.message);return reply.message
-   }
-   if(cmd.type==='cancel'||reply?.type==='cancel'||reply?.type==='confirm'||/^(?:nira )?(?:confirmar|confirmo|confirma|si confirmo)$/.test(words)){
-    executeCommand(raw,{type:cmd.type==='cancel'||reply?.type==='cancel'?'cancel':'confirm'});return heard.textContent
-   }
-   if(reply?.type==='add'&&reply.refines){
-    clearPending();return runNiraCommand(raw,reply)
+   if(['cancel','confirm'].includes(cmd.type)){
+    executeCommand(raw,cmd);return heard.textContent
    }
    report(pending.prompt);return pending.prompt
   }
-  if(cmd.type==='save'){
-   executeCommand(raw,cmd);return heard.textContent
+  if(['save','cancel','confirm','undo','remove'].includes(cmd.type)){
+   conversation.reset();executeCommand(raw,cmd);return heard.textContent
   }
-  if(['confirm','cancel'].includes(cmd.type)){
-   conversation.reset();
-   report('No hay una propuesta pendiente.');return heard.textContent
+  if(cmd.type==='unparsed'){
+   report('No se anotó la serie. Repite cada pieza con su hallazgo y superficie.');
+   return heard.textContent
+  }
+  // Corrections and incomplete findings share the local dialogue context.
+  if(!['batch','add'].includes(cmd.type)){
+   const reply=conversation.read(raw,current,contextFor(raw),draft());
+   if(reply?.type==='correct')return runNiraCommand(raw,reply);
+   if(reply?.message){report(reply.message);return reply.message}
+   if(reply?.type==='add')return runNiraCommand(raw,reply)
+  }else conversation.reset();
+  if(cmd.type==='add'&&!cmd.entry.id){
+   runNiraCommand(raw,cmd);
+   return 'Nota recibida. No repitas su contenido.'
   }
   if(prohibited.test(words)){
    conversation.reset();
    report('Sin cambios. Repite la orden si quieres modificar la ficha.');
    return 'No ejecutes cambios en este turno.'
   }
-  // Reuse the same follow-up as local dictation when the tooth was omitted.
-  if(cmd.finding||cmd.type==='focus'){
-   const reply=conversation.read(raw,current,previousEntry,draft());
-   if(reply?.message){report(reply.message);return reply.message}
-   if(reply?.type==='add')return runNiraCommand(raw,reply)
-  }else conversation.reset();
+  if(cmd.type==='correct'||cmd.finish)return runNiraCommand(raw,cmd);
   const action=safeCommand(raw,current);
   if(action)return runNiraCommand(raw,action);
   report('Oí «'+text.slice(0,110)+'»');
-  // Conversation and less literal phrasing can still be handled by the agent.
   return null
  },
- control(raw){
-  const cmd=safeCommand(raw,inspecting()?selection:null);
+ control(raw,source){
+  const current=inspecting()?selection:null;
+  const cmd=safeCommand(raw,current);
+  const steps=cmd?.type==='unknown'?localPlan(raw,current):[cmd];
+  if(cmd?.type==='batch'||steps.some(s=>s?.type==='add'&&!groundedFinding(source,s.entry,current))){
+   report('Repite la pieza, el hallazgo y la superficie.');
+   return heard.textContent
+  }
   return runNiraCommand(raw,cmd)
  }
 });
@@ -419,10 +445,10 @@ function respond(cmd){
  if(['zoom','turn','front','view','reset','back','tab'].includes(cmd.type))return;
  if(cmd.type==='isolate'&&inspecting())return;
  if(cmd.type==='focus'&&inspecting()&&selection===cmd.id)return;
- if(['confirm','save'].includes(cmd.type)&&/borrador/i.test(message)&&canSave)return say('Listo, quedó en el borrador.');
+ if(cmd.type==='save'&&/borrador/i.test(message)&&canSave)return;
  if(cmd.type==='cancel')return say('De acuerdo, sin cambios.');
  if(cmd.type==='confirm'&&message.startsWith('Eliminado'))return say('Registro eliminado del borrador.');
- if(cmd.type==='add'&&!cmd.entry.id)return say(message.endsWith('Borrador')?'Nota en borrador.':'Revisa la nota en pantalla.');
+ if(cmd.type==='add'||cmd.type==='correct')return;
  if(cmd.type==='help')return say('Puedes pedirme una pieza, girarla o dictar un hallazgo.');
  if(message.length<150)say(message.replaceAll(' · ', ', '))
 }
@@ -453,26 +479,34 @@ async function route(raw,receivedSteps,buffered=false,verified=null){
   }
  }
  if(buffered&&pending)return report(pending.prompt);
- const dialogTurn=!verified&&ai.enabled&&!query?conversation.read(raw,current,previousEntry,draft(),pending?.entries):null;
+ const parsed=verified||readOrder(raw,current,previousEntry);
+ if(parsed.type==='finish')return finishVisit();
+ if(parsed.type==='unparsed')return report('No se anotó la serie. Repite cada pieza con su hallazgo y superficie.');
+ const dialogTurn=!verified&&ai.enabled&&!query&&!['batch','add'].includes(parsed.type)
+  ?conversation.read(raw,current,contextFor(raw),draft()):null;
  if(dialogTurn?.message){
-  if(!dialogTurn.keepProposal)clearPending();
-  return answer(dialogTurn.message)
+  clearPending();return answer(dialogTurn.message)
  }
- const command=verified||dialogTurn||interpret(raw,current,previousEntry);
- if(buffered&&['save','confirm'].includes(command.type))return report('Confirma después de revisar la propuesta.');
+ const command=dialogTurn||parsed;
+ if(buffered&&['save','confirm'].includes(command.type))return report('Repite la orden después de revisar el cambio.');
  if(command.type==='stop'||command.type==='cancel'){
   cancelNira();conversation.reset();executeCommand(raw,command);return respond(command)
  }
  if(query){
-  // A new explicit action supersedes a slow interpretation. Never confirm it blindly.
   cancelNira();
-  if(['save','confirm'].includes(command.type))return report('Espera a que aparezca la propuesta.')
+  if(['save','confirm'].includes(command.type))return report('Espera a que termine el dictado.')
  }
- if(command.type==='add'&&command.entry.id===current&&current&&!dirty&&!command.entry.face&&command.entry.kind!=='Ausente'&&$('#kind')?.value===''){
+ const first=command.type==='batch'?command.entries[0]:command.type==='add'?command.entry:null;
+ if(first&&first.id===current&&current&&!dirty&&!first.face&&first.kind!=='Ausente'&&$('#kind')?.value===''){
   const chosen=$$('.faces input:checked').map(x=>x.value);
-  if(chosen.length&&validFaces(current,chosen))command.entry.face=chosen.join(', ')
+  if(chosen.length&&validFaces(current,chosen))first.face=chosen.join(', ')
  }
- const direct=command.type==='unknown'?localPlan(raw,current):ai.enabled&&command.type==='add'&&command.entry.id?[command]:[];
+ const direct=command.type==='unknown'?localPlan(raw,current):[];
+ if(first?.id){
+  if(dirty)return report('Termina de editar la ficha antes de usar Nira.');
+  conversation.reset();
+  return executeCommand(raw,{type:'batch',entries:command.entries||[first],finish:command.finish})
+ }
  if(!direct.length&&(command.type!=='unknown'||!ai.enabled)){
   executeCommand(raw,command);
   conversation.remember(command);
@@ -495,19 +529,10 @@ async function route(raw,receivedSteps,buffered=false,verified=null){
   const additions=plan.filter(step=>step.type==='add').map(step=>step.entry);
   const correction=plan.find(step=>step.type==='correct');
   if(correction){executeCommand(raw,correction);respond(correction);return}
-  if(additions.some((e,i)=>draft().some(x=>sameFinding(x,e))||additions.slice(0,i).some(x=>sameFinding(x,e))))return answer('Ese registro ya está en el borrador.');
   for(const step of plan)if(step.type!=='add')executeCommand(raw,step);
   conversation.remember(plan.at(-1));
   if(!additions.length){respond(plan.at(-1));return}
-  const target=inspecting()?selection:null,before=JSON.stringify(draft());
-  const details=additions.map(e=>[e.id,e.kind,e.face||'pieza completa'].join(' ')).join(' · ');
-  confirmChange('¿Anotar '+details+'?',null,()=>{
-   if(target!==(inspecting()?selection:null)||before!==JSON.stringify(draft()))return report('Cambió el contexto. Repite la orden.');
-   for(const entry of additions)executeCommand(raw,{type:'add',entry});
-   report(canSave?'Guardado en borrador · '+details:'No se pudo guardar en este navegador.')
-  });
-  pending.entries=additions;
-  say('Tengo '+additions.map(e=>[e.kind,e.face].filter(Boolean).join(' ')+' en la '+e.id).join(' y ')+'. Di guardar o cancelar.')
+  executeCommand(raw,{type:'batch',entries:additions})
  }catch(e){if(query===token)answer(e.message)}
  finally{clearTimeout(timeout);if(query===token)query=null}
 }
@@ -543,7 +568,7 @@ function setVoice(mode,message){
  else if(mode==='active'&&ai.speak&&heard.textContent&&bar.dataset.reply==='yes'){bar.dataset.reply='';report(pending?.prompt||heard.textContent)}
  else if(mode==='active'&&pending)heard.textContent=pending.prompt;
  else if(mode==='active'){
-  heard.textContent='Di «Pieza 11, selecciona mesial y anota caries».';
+  heard.textContent='Di «Pieza 36, caries mesial» y sigue dictando.';
   clearTimeout(feedbackTimer);
   if(!agentId)feedbackTimer=setTimeout(()=>{if(!query&&!pending&&!bar.classList.contains('hearing'))heard.textContent='Di «Silencio, Nira» para pausar'},4700)
  }else heard.textContent=message||'';
@@ -584,7 +609,7 @@ function closePiece(){
 }
 function confirmChange(label,entry,apply){
  const person=pat(),snapshot=JSON.stringify(entry);
- pending={apply,person,entry,snapshot,until:Date.now()+15000,prompt:label+' · Di «'+(entry?'Confirmar':'Guardar')+'» o «Cancelar».'};
+ pending={apply,person,entry,snapshot,until:Date.now()+15000,prompt:label+' · Di «Confirmar» o «Cancelar».'};
  bar.classList.add('pending');
  expiry=setTimeout(()=>{clearPending();report('Se canceló el cambio. El borrador sigue igual.')},15000);
  report(pending.prompt)
@@ -597,9 +622,8 @@ function executeCommand(raw,cmd){
  if(type==='stop'){stopVoice();toast('Escucha detenida');return}
  if(type==='cancel'){clearPending();report('Sin cambios');return}
  if(type==='save'){
-  if(pending?.entries)return executeCommand(raw,{type:'confirm'});
   if(pending)return report(pending.prompt);
-  if(!current||!$('#kind'))return report('Indica el hallazgo y la pieza antes de guardar.');
+  if(!current||!$('#kind'))return report(draft().length?'El borrador ya está actualizado.':'Indica el hallazgo y la pieza antes de guardar.');
   if(!$('#kind').value)return report('¿Qué registro anoto en la pieza '+current+'? Por ejemplo, «Caries».');
   const label=[current,$('#kind').value,...$$('.faces input:checked').map(x=>x.value)].join(' ');
   $('dialog form').requestSubmit();
@@ -662,7 +686,7 @@ function executeCommand(raw,cmd){
   return report(tab?'Notas clínicas':'Registro de piezas')
  }
  function changed(entry,focusId,message){
-  previousEntry=entry;
+  previousEntry=entry;lastWrite=Date.now();
   tab=entry&&!entry.id?1:0;
   if(current&&!focusId)closePiece();
   if(!current&&entry?.id&&(camera.zoom>1.05||camera.view&&camera.view!==(entry.id<30?1:2)))reset();
@@ -670,6 +694,7 @@ function executeCommand(raw,cmd){
   refresh();$('#entries').scrollTop=0;
   if(focusId){surfacePreview(0);tooth(focusId)}
   if(!canSave)return report('Cambio temporal · No se pudo guardar en el navegador.');
+  if(entry)eleven.quietReply();
   report(message);assistant.received(false)
  }
  const label=e=>e?.id?'Pieza '+e.id+' · '+e.kind+(e.face?' · '+e.face:''):noteNames[e.category]+' · '+e.note;
@@ -682,6 +707,27 @@ function executeCommand(raw,cmd){
    draft().splice(draft().indexOf(e),1);changed(null,current,'Eliminado · '+label(e))
   })
  }
+ if(type==='batch'){
+  const fresh=[];
+  for(const e of cmd.entries){
+   const parts=e.face?e.face.split(', '):[];
+   if(!kinds.includes(e.kind)||!validFaces(e.id,parts)||e.kind==='Ausente'&&parts.length)
+    return report('Revisa la pieza y las superficies. No se anotó la serie.');
+   if(!draft().some(x=>sameFinding(x,e))&&!fresh.some(x=>sameFinding(x,e)))fresh.push(e)
+  }
+  if(!fresh.length){
+   eleven.quietReply();
+   if(cmd.finish)return finishVisit();
+   return report('Ese registro ya está en el borrador.')
+  }
+  const last=fresh.at(-1);
+  const details=fresh.map(e=>[e.id,e.kind,e.face||'pieza completa'].join(' '));
+  const summary=details.length===1?details[0]:fresh.length+' registros · '+details.slice(0,3).join(' · ')+(fresh.length>3?'…':'');
+  draft().unshift(...fresh.reverse());
+  changed(last,cmd.finish?null:last.id,'Guardado en borrador · '+summary);
+  if(cmd.finish&&canSave)return finishVisit();
+  return
+ }
  const e=cmd.entry;
  if(!e)return;
  const duplicate=draft().find(x=>e.id?sameFinding(x,e):x.category===e.category&&x.note===e.note);
@@ -689,10 +735,8 @@ function executeCommand(raw,cmd){
  if(type==='correct'){
   const original=previousEntry;
   if(!original?.id||!draft().includes(original))return report('Solo puedes corregir el último dictado de esta sesión.');
-  return confirmChange('¿Cambiar '+label(original)+' por '+label(e)+'?',original,()=>{
-   e.previous=original.raw;draft().splice(draft().indexOf(original),1,e);
-   changed(e,current?e.id:null,'Corregido · '+label(e))
-  })
+  e.previous=original.raw;draft().splice(draft().indexOf(original),1,e);
+  return changed(e,current?e.id:null,'Corregido · '+label(e))
  }
  draft().unshift(e);
  changed(e,(current||e.dictated)&&e.id?e.id:null,label(e)+' · Borrador')
@@ -707,7 +751,7 @@ dialog.addEventListener('input',()=>{
  dirty=!!($('#remove')||$('#kind')?.value||$('#note')?.value);
  clearPending()
 });
-function help(){modal('Guía de la consulta','<p class="notice">Prototipo con datos ficticios. Usa solo ejemplos. Los cambios se guardan en este navegador, sin sincronización con otros equipos.</p><h3>Odontograma</h3><p>Las 32 piezas permanentes usan la numeración FDI. D e I corresponden a la derecha e izquierda del paciente. Toca una pieza para ampliarla. Arrastra para girarla o pulsa Aislar pieza para verla sin los dientes vecinos. Las superficies coloreadas son orientativas. Comprueba sus nombres en la ficha antes de guardar. Arrastra para girar. Con zoom, arrastra para desplazar.</p><p>Cada cara muestra el color de su último hallazgo. El número indica el último registro de la pieza. Abre la pieza para ver todos los hallazgos y sus visitas anteriores.</p><h3>Control por voz</h3><p>El navegador puede enviar audio a un servicio externo para transcribirlo. Usa únicamente datos ficticios. Al abrir la consulta concede el permiso. Puedes encadenar órdenes desde que se activa el dictado. También puedes escribir órdenes desde el menú del paciente.</p><p>«Muéstrame la pieza veinticuatro»<br>«Selecciona mesial de la pieza 11» · «Desmarca mesial»<br>«Aísla la pieza» · «Gira a la derecha»<br>«Acércate» · «Vista frontal» · «Vista completa»<br>«Arcada superior» · «Ver notas»</p><h3>Registrar y corregir</h3><p>Di «Guarda una caries en mesial de la muela 36». Con la pieza abierta puedes decir «Mesial» y luego «Caries». Revisa la propuesta y di «Guardar» o «Cancelar» en 15 segundos. Para añadir otra cara antes de guardar di «Y oclusal». Para texto libre empieza con «Nota». Comprueba cada borrador. Para cambiar el último dictado de esta sesión, di «Corrige, pieza 24, caries distal». «Quita esto» requiere una pieza abierta. Para confirmar un cambio o eliminación di «Confirmar» o «Cancelar» en 15 segundos.</p><p>«Silencio, Nira» pausa el dictado y cancela las propuestas pendientes. El micrófono sigue activo y el navegador puede procesar audio en un servicio externo. Di «Escucha, Nira» para continuar o «Apaga el micrófono» para detener la captura. Usa solo datos ficticios. Las propuestas de Nira requieren confirmación. Las órdenes no finalizan la consulta.</p><p>Registros por pieza · '+kinds.join(', ')+'. El modelo es ilustrativo. Revisa siempre los datos antes de cerrar la consulta.</p>')}
+function help(){modal('Guía de la consulta','<p class="notice">Prototipo con datos ficticios. Usa solo ejemplos. Los cambios se guardan en este navegador, sin sincronización con otros equipos.</p><h3>Odontograma</h3><p>Las 32 piezas permanentes usan la numeración FDI. D e I corresponden a la derecha e izquierda del paciente. Toca una pieza para ampliarla. Arrastra para girarla o pulsa Aislar pieza para verla sin los dientes vecinos. Las superficies coloreadas son orientativas. Comprueba sus nombres en la ficha antes de guardar. Arrastra para girar. Con zoom, arrastra para desplazar.</p><p>Cada cara muestra el color de su último hallazgo. El número indica el último registro de la pieza. Abre la pieza para ver todos los hallazgos y sus visitas anteriores.</p><h3>Control por voz</h3><p>El navegador puede enviar audio a un servicio externo para transcribirlo. Usa únicamente datos ficticios. Al abrir la consulta concede el permiso. Puedes encadenar órdenes desde que se activa el dictado. También puedes escribir órdenes desde el menú del paciente.</p><p>«Muéstrame la pieza veinticuatro»<br>«Selecciona mesial de la pieza 11» · «Desmarca mesial»<br>«Aísla la pieza» · «Gira a la derecha»<br>«Acércate» · «Vista frontal» · «Vista completa»<br>«Arcada superior» · «Ver notas»</p><h3>Dictar varios hallazgos</h3><p>Di «Pieza 36, caries mesial y oclusal, restauración distal, pieza 11, fractura incisal». Los hallazgos pasan al borrador en cuanto se reconocen. Si varias piezas comparten un hallazgo, di «Caries oclusal en las piezas 36 y 37». También puedes abrir una pieza, decir «Mesial» y luego «Caries». Para texto libre empieza con «Nota».</p><p>Di «Y oclusal» para añadir una cara al último hallazgo o «No, era distal» para corregirlo. «Deshacer lo último» pide confirmar la eliminación. Di «Confirmar» o «Cancelar» en 15 segundos.</p><h3>Cerrar la consulta</h3><p>Revisa el borrador y di «Terminar consulta». La visita se guarda en el historial local del paciente y el micrófono se apaga. El botón «Finalizar consulta» permite revisar el resumen antes del cierre manual.</p><p>«Silencio, Nira» pausa el dictado. El micrófono sigue activo y el navegador puede procesar audio en un servicio externo. Di «Escucha, Nira» para continuar o «Apaga el micrófono» para detener la captura.</p><p>Registros por pieza · '+kinds.join(', ')+'. El modelo es ilustrativo. Revisa siempre los datos antes de cerrar la consulta.</p>')}
 $('#help').onclick=help;
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 function underline(){

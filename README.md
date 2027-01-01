@@ -24,9 +24,11 @@ Ejecuta `node verify.mjs` para verificar el encuadre de las 32 piezas y las regi
 
 El enlace de prueba `/voz/<agent_id>` vincula un navegador al agente de demostración. Desde la portada se reutiliza el identificador comprobado. No publiques credenciales. La verificación del identificador evita cambiar el agente desde un enlace ajeno, pero no protege el saldo de un agente público. El SDK transmite audio por WebSocket y cada sesión de prueba tiene un límite local de dos minutos. Usa solo datos ficticios. El dictado del navegador se usa en dispositivos sin vincular y para detectar la frase de reactivación durante la pausa.
 
-La barra mide los paquetes de audio salientes, incluso cuando el agente no envía eventos de actividad de voz. Las transcripciones de órdenes reconocibles se aplican localmente y la herramienta `control_odonira` recibe el resultado de ese turno. El parámetro de la herramienta es `orden`, de tipo texto. Un hallazgo solo se añade al borrador si el usuario confirma la propuesta.
+La barra mide los paquetes de audio salientes, incluso cuando el agente no envía eventos de actividad de voz. Las transcripciones de órdenes reconocibles se aplican localmente y la herramienta `control_odonira` recibe el resultado de ese turno. El parámetro de la herramienta es `orden`, de tipo texto. Los hallazgos reconocidos se añaden directamente al borrador local. La respuesta del agente a ese registro queda silenciada para que puedas seguir dictando.
 
-Prueba «Guarda una carie en mesia de la muela treinta y seis». Comprueba que la propuesta muestre «36 Caries Mesial». Di «Guardar» o «Confirmar» en los siguientes 15 segundos, o «Cancelar». También puedes decir «Pieza 36», «Mesial», «Caries» y «Guardar» en turnos separados. Si falta el número y no hay una pieza abierta, Nira lo pregunta. Puedes completar la propuesta con «Y oclusal» o corregirla con «No, era distal». La herramienta del agente puede proponer un registro. La confirmación debe venir del usuario.
+Prueba «Pieza 36, caries mesial y oclusal, restauración distal y pieza 11, fractura incisal». Para un mismo hallazgo en varias piezas, di «Caries oclusal en las piezas 36 y 37». También puedes decir «Pieza 36», «Mesial» y «Caries» en turnos separados. Si falta el número y no hay una pieza abierta, Nira lo pregunta. Puedes completar el último registro con «Y oclusal» o corregirlo con «No, era distal». Si alguna parte de una serie resulta ambigua, repite los hallazgos de esa serie. Los registros idénticos se omiten.
+
+Di «Terminar consulta» para guardar la visita en el historial del paciente y detener el dictado. La herramienta del agente no tiene permiso para cerrar la consulta. También puedes revisar el resumen con el botón «Finalizar consulta». Si falla el guardado local, el borrador sigue abierto. La prueba `node test/dictation.mjs` comprueba el dictado múltiple y el cierre. La prueba `python test/hover.py` mide la posición de las etiquetas en Chromium al pasar el puntero.
 
 Cada hallazgo se guarda por paciente, visita, pieza y conjunto de superficies. La lista conserva varios hallazgos, incluso si comparten una cara. La superficie muestra el color del hallazgo más reciente en esa cara y el número muestra el del último registro de la pieza. «Ausente» corresponde a la pieza completa. Ejecuta `node test/findings.mjs` para comprobar los tipos de registro y las caras disponibles en las 32 piezas.
 
@@ -38,15 +40,15 @@ Usa únicamente datos ficticios. La aplicación conserva los registros en el alm
 
 El dictado requiere un navegador compatible y permiso de micrófono. El navegador puede enviar audio a su servicio de reconocimiento de voz. La aplicación no almacena grabaciones. El micrófono se suspende al ocultar la pestaña o abrir una ventana de revisión y se reanuda al volver. Se conserva la pausa verbal. Apagar el micrófono o finalizar la consulta detiene la escucha. Prueba el inicio sin clic con `node test/handsfree.mjs` (micrófono simulado).
 
-Al abrir la consulta se solicita el permiso de micrófono y se inicia el dictado continuo. Cuando se active la escucha, prueba «Pieza 11, selecciona mesial y anota caries». Espera la propuesta antes de confirmar.
+Al abrir la consulta se solicita el permiso de micrófono y se inicia el dictado continuo. Cuando se active la escucha, prueba «Pieza 11, selecciona mesial y anota caries». Continúa dictando los hallazgos siguientes.
 
 - «Muéstrame la pieza 24», «Aísla la pieza», «Gira a la derecha», «Acércate» y «Vista completa» controlan el modelo.
 - «Anota caries oclusal» usa la pieza abierta. También puedes decir «Pieza 24, caries oclusal» desde la vista general.
 - «Nota» seguida de texto crea una nota libre. Las órdenes desconocidas no se guardan.
-- «Corrige a distal» modifica el último hallazgo dictado en la sesión. «Quita esto» solicita eliminar un registro del borrador. Ambos cambios requieren «Confirmar» en 15 segundos. «Cancelar» descarta la petición.
+- «Corrige a distal» modifica el último hallazgo dictado en la sesión. «Quita esto» solicita eliminar un registro del borrador. La eliminación requiere «Confirmar» en 15 segundos. «Cancelar» descarta la petición.
 - «Ayuda» muestra ejemplos. «Apaga el micrófono» termina la escucha.
 
-El modo básico usa comandos predefinidos. Prueba «Muéstrame la 24, gírala a la derecha y anota caries oclusal» y después «Confirmar» o «Cancelar». También se pueden probar desde el menú del paciente con «Escribir una orden». Revisa los borradores antes de cerrar la consulta.
+El modo básico usa comandos predefinidos. Prueba «Muéstrame la 24, gírala a la derecha y anota caries oclusal» y después «Terminar consulta». También se pueden probar desde el menú del paciente con «Escribir una orden». Revisa los borradores antes de cerrar la consulta.
 
 ## Prueba opcional de Nira con Groq
 
@@ -96,11 +98,11 @@ Existe una invitación privada de prueba que vence el 1 de enero de 2027 a las 0
 
 La consulta arranca directamente con el dictado continuo del navegador. La primera vez puede solicitar permiso para acceder al micrófono. Si el dictado no está disponible, se puede escribir una orden. El navegador puede enviar audio a su proveedor de reconocimiento. Usa únicamente datos ficticios.
 
-Nira usa la síntesis de voz del dispositivo, que puede recurrir a un servicio externo si no hay voz local en español. La escucha se pausa mientras habla. Espera a que aparezca «Nira · Escuchando». Prueba «Anota caries oclusal», «La 24», «Perdón, era la 25», «Sí» y «¿Qué anotaste?». Solo consulta el borrador activo y descarta el contexto de la conversación al detener el micrófono. Ejecuta `node test/dialogue.mjs` para comprobar los turnos y la pausa con un reconocedor simulado.
+Nira usa la síntesis de voz del dispositivo, que puede recurrir a un servicio externo si no hay voz local en español. La escucha se pausa mientras habla. Espera a que aparezca «Nira · Escuchando». Prueba «Anota caries oclusal», «La 24», «Perdón, era la 25» y «¿Qué anotaste?». Solo consulta el borrador activo y descarta el contexto de la conversación al detener el micrófono. Ejecuta `node test/dialogue.mjs` para comprobar los turnos y la pausa con un reconocedor simulado.
 
 ### Pausa manos libres
 
-Di «Silencio, Nira» y espera «En pausa». Se cancela la propuesta pendiente y se ignoran las conversaciones, sin mostrarlas ni agregarlas a la ficha. Para continuar di «Escucha, Nira» como frase independiente. También puedes invertir el orden del nombre. La pausa mantiene el micrófono activo y el navegador puede enviar audio a su proveedor de reconocimiento. En los modos de audio se descartan las muestras destinadas a Amazon o Whisper durante la pausa. Si no hay reconocimiento del navegador, se detiene el dictado. Para detener la captura por completo di «Apaga el micrófono». Después tendrás que reactivarlo manualmente.
+Di «Silencio, Nira» y espera «En pausa». Se cancela la eliminación pendiente y se ignoran las conversaciones, sin mostrarlas ni agregarlas a la ficha. Para continuar di «Escucha, Nira» como frase independiente. También puedes invertir el orden del nombre. La pausa mantiene el micrófono activo y el navegador puede enviar audio a su proveedor de reconocimiento. En los modos de audio se descartan las muestras destinadas a Amazon o Whisper durante la pausa. Si no hay reconocimiento del navegador, se detiene el dictado. Para detener la captura por completo di «Apaga el micrófono». Después tendrás que reactivarlo manualmente.
 
 
-La navegación y la selección se reflejan en pantalla sin interrumpir el dictado. La escucha del navegador se reanuda si termina de forma normal. El audio de Amazon y Whisper sigue procesándose por frases. Mientras se procesa una orden se pueden conservar en memoria hasta dos frases más. Cada envío consume cuota. Las frases en espera se descartan al pausar y no pueden confirmar propuestas. Ejecuta `node test/continuous.mjs` para probar ambos recorridos con proveedores simulados.
+La navegación y la selección se reflejan en pantalla sin interrumpir el dictado. La escucha del navegador se reanuda si termina de forma normal. El audio de Amazon y Whisper sigue procesándose por frases. Mientras se procesa una orden se pueden conservar en memoria hasta dos frases más. Cada envío consume cuota. Las frases en espera se descartan al pausar y no pueden confirmar eliminaciones. Ejecuta `node test/continuous.mjs` para probar ambos recorridos con proveedores simulados.
