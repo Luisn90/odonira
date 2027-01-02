@@ -23,6 +23,8 @@ var ui embed.FS
 //go:embed grammar.txt
 var words string
 
+var capture http.HandlerFunc
+
 func serve(dir string, run func(string, []byte) string) (string, func(), error) {
 	db, err := sql.Open("sqlite", filepath.Join(dir, "consulta.sqlite"))
 	if err != nil {
@@ -55,12 +57,20 @@ func serve(dir string, run func(string, []byte) string) (string, func(), error) 
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; object-src 'none'; base-uri 'self'")
 		key := strings.TrimPrefix(r.URL.Path, prefix)
-		if key != "db" && key != "hear" && key != "ask" {
+		if key != "db" && key != "hear" && key != "ask" && key != "capture" {
 			files.ServeHTTP(w, r)
 			return
 		}
 		if r.Method != "POST" || r.Header.Get("Origin") != "http://"+host || r.Header.Get("X-Odonira") != "1" {
 			http.Error(w, "Origen inválido", 403)
+			return
+		}
+		if key == "capture" {
+			if capture == nil {
+				http.NotFound(w, r)
+				return
+			}
+			capture(w, r)
 			return
 		}
 		max := map[string]int64{"db": 16 << 20, "ask": 2048, "hear": 512000}

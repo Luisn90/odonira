@@ -1,4 +1,6 @@
-# Odonira Windows 0.1 · demostración x64
+# Odonira Windows 0.2 · demostración x64
+
+La actualización requiere cerrar Odonira 0.1 y conserva los modelos y la base de datos. En la barra de Nira puedes elegir el micrófono o la entrada directa de Windows (WinMM). La selección se recuerda. Voz y teclado admiten cantidades por superficie y correcciones como «eran tres» y «perdón, era distal». Prueba con node test.mjs.
 
 El instalador NSIS instala por usuario en LocalAppData/Programs/Odonira y crea accesos en el escritorio y el menú Inicio. Requiere Microsoft Edge WebView2 Runtime, permiso de micrófono y una voz española local para oír respuestas. La versión de prueba no tiene firma de editor. Usar únicamente datos ficticios. Los datos no están cifrados ni sincronizados.
 

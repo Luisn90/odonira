@@ -1,7 +1,7 @@
 Unicode True
 !include "MUI2.nsh"
 Name "Odonira"
-OutFile "Odonira-Setup-x64.exe"
+OutFile "Odonira-Setup-0.2-x64.exe"
 RequestExecutionLevel user
 InstallDir "$LOCALAPPDATA\Programs\Odonira"
 SetCompressor zlib
@@ -17,7 +17,7 @@ Section
  WriteUninstaller "$INSTDIR\Desinstalar.exe"
  CreateShortcut "$DESKTOP\Odonira.lnk" "$INSTDIR\Odonira.exe"
  CreateShortcut "$SMPROGRAMS\Odonira.lnk" "$INSTDIR\Odonira.exe"
- WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\OdoniraLocal" "DisplayName" "Odonira Windows 0.1"
+ WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\OdoniraLocal" "DisplayName" "Odonira Windows 0.2"
  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\OdoniraLocal" "UninstallString" '"$INSTDIR\Desinstalar.exe"'
 SectionEnd
 Section "Uninstall"
